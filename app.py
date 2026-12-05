@@ -502,28 +502,46 @@ class MainWindow(QMainWindow):
 
     def restore_backup(self):
         from backup.backup_manager import restore_backup
+        from backup.backup_settings import load_settings
+
+        settings = load_settings()
+        backup_folder = settings["backup_folder"]
 
         backup_path, _ = QFileDialog.getOpenFileName(
             self,
             "Выберите резервную копию",
-            "",
+            backup_folder,
             "Резервные копии (*.zip)"
         )
 
         if not backup_path:
             return
 
-        answer = QMessageBox.question(
-            self,
-            "Восстановление",
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("Восстановление")
+        dialog.setText(
             "Восстановить данные из выбранной резервной копии?\n\n"
             "Текущее состояние перед восстановлением "
-            "будет автоматически сохранено.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No
+            "будет автоматически сохранено."
         )
 
-        if answer != QMessageBox.Yes:
+        continue_button = dialog.addButton(
+            "Продолжить",
+            QMessageBox.ButtonRole.YesRole
+        )
+
+        cancel_button = dialog.addButton(
+            "Отменить",
+            QMessageBox.ButtonRole.NoRole
+        )
+
+        dialog.setDefaultButton(cancel_button)
+        dialog.setEscapeButton(cancel_button)
+
+        dialog.exec()
+
+        if dialog.clickedButton() != continue_button:
             return
 
         try:

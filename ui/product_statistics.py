@@ -194,7 +194,7 @@ class ProductStatisticsDialog(QDialog):
             if value is None:
                 text = "Нет данных"
             else:
-                text = f"{value:,.2f} ¥"
+                text = f"{value:,.2f}"
 
             self.values[key].setText(text)
 

@@ -1813,6 +1813,15 @@ class SaleCard(QWidget):
             self.sale_completed = True
             self._sale_save_success = True
 
+            if self.main_window is not None:
+                index = self.main_window.tabs.indexOf(self)
+
+                if index >= 0:
+                    self.main_window.tabs.setTabText(
+                        index,
+                        f"Продажа №{sale_number:05d}"
+                    )
+
             self.complete_button.setEnabled(
                 False
             )

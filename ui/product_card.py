@@ -1215,7 +1215,7 @@ class ProductCard(QWidget):
             text = (
                 f"№{internal_number}  |  "
                 f"{condition}  |  "
-                f"Себестоимость: {purchase_cost} ¥  |  "
+                f"Себестоимость: {purchase_cost}  |  "
                 f"Закупка: {purchase_date}  |  "
                 f"{status}"
             )

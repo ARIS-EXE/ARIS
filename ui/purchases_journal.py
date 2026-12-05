@@ -78,6 +78,20 @@ class PurchasesJournal(QWidget):
             self.tree.header().saveState()
         )
     def load_purchases(self):
+        scroll_position = self.tree.verticalScrollBar().value()
+
+        current_item = self.tree.currentItem()
+        selected_id = None
+        selected_role = None
+
+        if current_item is not None:
+            if current_item.parent() is None:
+                selected_role = Qt.ItemDataRole.UserRole + 3
+            else:
+                selected_role = Qt.ItemDataRole.UserRole + 1
+
+            selected_id = current_item.data(0, selected_role)
+
         expanded_numbers = set()
 
         for index in range(self.tree.topLevelItemCount()):
@@ -234,6 +248,33 @@ class PurchasesJournal(QWidget):
             purchase_item.setExpanded(
                 purchase_item.text(0) in expanded_numbers
             )
+
+        # Восстановление выделенной строки
+        if selected_id is not None:
+            for index in range(self.tree.topLevelItemCount()):
+                purchase_item = self.tree.topLevelItem(index)
+
+                if selected_role == Qt.ItemDataRole.UserRole + 3:
+                    if purchase_item.data(0, selected_role) == selected_id:
+                        self.tree.setCurrentItem(purchase_item)
+                        break
+                else:
+                    found = False
+
+                    for child_index in range(purchase_item.childCount()):
+                        child = purchase_item.child(child_index)
+
+                        if child.data(0, selected_role) == selected_id:
+                            self.tree.setCurrentItem(child)
+                            found = True
+                            break
+
+                    if found:
+                        break
+
+        # Восстановление позиции прокрутки
+        self.tree.doItemsLayout()
+        self.tree.verticalScrollBar().setValue(scroll_position)
 
     def eventFilter(self, obj, event):
         if (
