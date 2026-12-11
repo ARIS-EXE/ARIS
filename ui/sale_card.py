@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMenu
 )
 from database.database import get_connection
+from models.calculations import calculate_profit
 from models.commission_formula import evaluate_formula, FormulaError
 from ui.context_menus import (
     add_open_product_action,
@@ -925,6 +926,7 @@ class SaleCard(QWidget):
         self.existing_item_values = new_values
 
         self.update_totals()
+
     def select_instance(
         self,
         instance_id,
@@ -1332,6 +1334,7 @@ class SaleCard(QWidget):
 
         if dialog is not None:
             dialog.accept()
+
     def update_existing_item_profit(
         self,
         row
@@ -1411,6 +1414,7 @@ class SaleCard(QWidget):
         )
 
         self.update_totals()
+
     def update_profit(
         self,
         row,
@@ -1421,13 +1425,13 @@ class SaleCard(QWidget):
         purchase_price,
         purchase_shipping
     ):
-        profit = (
-            sale_price.value()
-            - buyer_shipping.value()
-            - packaging.value()
-            - commission.value()
-            - purchase_price
-            - purchase_shipping
+        profit = calculate_profit(
+            sale_price.value(),
+            buyer_shipping.value(),
+            packaging.value(),
+            commission.value(),
+            purchase_price,
+            purchase_shipping
         )
 
         self.items_table.setItem(
@@ -1443,6 +1447,7 @@ class SaleCard(QWidget):
             return
 
         self.complete_sale()
+
     def on_complete_and_close(self):
         if self.edit_mode and self.sale_id is not None:
             self._sale_save_success = False
@@ -1479,6 +1484,36 @@ class SaleCard(QWidget):
             "Закрытие продажи",
             "Не удалось найти вкладку продажи для закрытия."
         )
+
+    def confirm_loss_sale(self, text):
+        message = QMessageBox(self)
+
+        message.setIcon(QMessageBox.Icon.Question)
+        message.setWindowTitle("Продажа в убыток")
+        message.setText(text)
+
+        message.setStandardButtons(
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No
+        )
+
+        message.button(
+            QMessageBox.StandardButton.Yes
+        ).setText("Да")
+
+        message.button(
+            QMessageBox.StandardButton.No
+        ).setText("Нет")
+
+        message.setDefaultButton(
+            QMessageBox.StandardButton.No
+        )
+
+        return (
+            message.exec()
+            == QMessageBox.StandardButton.Yes
+        )
+
     def save_sale_changes(self):
         from database.database import get_connection
 
@@ -1523,31 +1558,23 @@ class SaleCard(QWidget):
 
                 purchase_price, purchase_shipping = result
 
-                total_profit += (
-                    sale_price
-                    - buyer_shipping
-                    - packaging
-                    - commission
-                    - (purchase_price or 0)
-                    - (purchase_shipping or 0)
+                total_profit += calculate_profit(
+                    sale_price,
+                    buyer_shipping,
+                    packaging,
+                    commission,
+                    purchase_price or 0,
+                    purchase_shipping or 0
                 )
         finally:
             connection.close()
 
         if total_profit < 0:
-            answer = QMessageBox.question(
-                self,
-                "Продажа в убыток",
-                (
-                    f"После сохранения изменений общая прибыль "
-                    f"составит {total_profit:.2f}.\n\n"
-                    "Сохранить изменения и оставить продажу в убыток?"
-                ),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
-            )
-
-            if answer != QMessageBox.Yes:
+            if not self.confirm_loss_sale(
+                f"После сохранения изменений общая прибыль "
+                f"составит {total_profit:.2f}.\n\n"
+                "Сохранить изменения и оставить продажу в убыток?"
+            ):
                 return
         from models.sale import (
             update_sale,
@@ -1684,6 +1711,7 @@ class SaleCard(QWidget):
             )
         else:
             self._sale_save_success = True
+
     def complete_sale(self):
         self._sale_save_success = False
         if self.sale_completed:
@@ -1768,13 +1796,13 @@ class SaleCard(QWidget):
 
                 purchase_price, purchase_shipping = result
 
-                profit = (
-                    item["sale_price"]
-                    - item["buyer_shipping"]
-                    - item["packaging"]
-                    - item["commission"]
-                    - (purchase_price or 0)
-                    - (purchase_shipping or 0)
+                profit = calculate_profit(
+                    item["sale_price"],
+                    item["buyer_shipping"],
+                    item["packaging"],
+                    item["commission"],
+                    purchase_price or 0,
+                    purchase_shipping or 0
                 )
 
                 total_profit += profit
@@ -1782,19 +1810,11 @@ class SaleCard(QWidget):
             connection.close()
 
         if total_profit < 0:
-            answer = QMessageBox.question(
-                self,
-                "Продажа в убыток",
-                (
-                    f"Общая прибыль по продаже составит "
-                    f"{total_profit:.2f}, то есть будет получен убыток.\n\n"
-                    "Всё равно завершить продажу?"
-                ),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
-            )
-
-            if answer != QMessageBox.Yes:
+            if not self.confirm_loss_sale(
+                f"Общая прибыль по продаже составит "
+                f"{total_profit:.2f}, то есть будет получен убыток.\n\n"
+                "Всё равно завершить продажу?"
+            ):
                 return
 
         try:

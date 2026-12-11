@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from database.database import get_connection
+from models.calculations import recalculate_instance_profit
+from models.purchase import sync_instance_purchase_cost
 from ui.context_menus import (
     add_open_purchase_by_id_action,
     add_open_sale_by_id_action,
@@ -101,9 +103,18 @@ class InstanceCard(QWidget):
         self.purchase_shipping = QSpinBox()
         self.purchase_shipping.setRange(0, 100000000)
         self.purchase_shipping.setSpecialValueText(" ")
+        self.purchase_price.setReadOnly(True)
+        self.purchase_shipping.setReadOnly(True)
 
+        self.edit_purchase_cost_button = QPushButton(
+            "Изменить закупочную стоимость"
+        )
+
+        self.edit_purchase_cost_button.clicked.connect(
+            self.unlock_purchase_cost
+        )
         self.purchase_cost = QSpinBox()
-        self.purchase_cost.setRange(0, 100000000)
+        self.purchase_cost.setRange(0, 200000000)
         self.purchase_cost.setSpecialValueText(" ")
         self.purchase_cost.setReadOnly(True)
 
@@ -156,6 +167,10 @@ class InstanceCard(QWidget):
         form_layout.addRow(
             "Доставка закупки:",
             self.purchase_shipping
+        )
+        form_layout.addRow(
+            "",
+            self.edit_purchase_cost_button
         )
         form_layout.addRow(
             "Дата выставления:",
@@ -345,7 +360,7 @@ class InstanceCard(QWidget):
         self.purchase_shipping.setValue(
             instance[4] or 0
         )
-
+        self.update_purchase_cost()
         self.purchase_date.setText(
             instance[5] or ""
         )
@@ -397,6 +412,12 @@ class InstanceCard(QWidget):
             instance[8] or ""
         )
         self.load_history()
+
+        self.purchase_price.setReadOnly(True)
+        self.purchase_shipping.setReadOnly(True)
+
+        self.edit_purchase_cost_button.setEnabled(True)
+
         self._saved_form_state = self.get_form_state()
     def eventFilter(self, obj, event):
         if (
@@ -530,6 +551,16 @@ class InstanceCard(QWidget):
                         )
                     )
 
+            sync_instance_purchase_cost(
+                connection,
+                self.instance_id
+            )
+
+            recalculate_instance_profit(
+                connection,
+                self.instance_id
+            )
+
             connection.commit()
 
         except Exception as error:
@@ -658,7 +689,53 @@ class InstanceCard(QWidget):
             self.listed_date.clear()
 
         self.load_instance()
+    def unlock_purchase_cost(self):
+        message = QMessageBox(self)
 
+        message.setIcon(QMessageBox.Icon.Warning)
+
+        message.setWindowTitle(
+            "Изменение закупочной стоимости"
+        )
+
+        message.setText(
+            "Изменение закупочной цены или доставки "
+            "после сохранения приведёт к пересчёту "
+            "связанных документов закупки и продажи "
+            "(при их наличии), общей стоимости "
+            "закупки, себестоимости экземпляра "
+            "и прибыли от его продажи.\n\n"
+            "Продолжить редактирование?"
+        )
+
+        message.setStandardButtons(
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No
+        )
+
+        message.button(
+            QMessageBox.StandardButton.Yes
+        ).setText("Да")
+
+        message.button(
+            QMessageBox.StandardButton.No
+        ).setText("Нет")
+
+        message.setDefaultButton(
+            QMessageBox.StandardButton.No
+        )
+
+        answer = message.exec()
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        self.purchase_price.setReadOnly(False)
+        self.purchase_shipping.setReadOnly(False)
+
+        self.edit_purchase_cost_button.setEnabled(False)
+
+        self.purchase_price.setFocus()
     def update_purchase_cost(self):
         purchase_price = self.purchase_price.value()
         purchase_shipping = self.purchase_shipping.value()

@@ -1,5 +1,14 @@
 from database.database import get_connection
+from models.distribution import (
+    distribute_amount,
+    EQUAL_FIRST,
+    KEEP,
+)
 
+from models.purchase_distribution import (
+    get_purchase_distribution
+)
+from models.calculations import recalculate_instance_profit
 
 def get_next_purchase_number():
     connection = get_connection()
@@ -86,6 +95,11 @@ def finalize_purchase(
                     purchase_date,
                     item["instance_id"]
                 )
+            )
+
+            recalculate_instance_profit(
+                connection,
+                item["instance_id"]
             )
 
         connection.commit()
@@ -185,29 +199,7 @@ def get_unlinked_instances():
 
     finally:
         connection.close()
-def distribute_amount(
-    total_amount,
-    count
-):
-    if count <= 0:
-        raise ValueError(
-            "Количество экземпляров должно быть больше нуля."
-        )
 
-    base = total_amount // count
-    remainder = total_amount % count
-
-    amounts = []
-
-    for index in range(count):
-        amount = base
-
-        if index == 0:
-            amount += remainder
-
-        amounts.append(amount)
-
-    return amounts
 def create_purchase(
     product_id,
     count,
@@ -362,7 +354,12 @@ def create_purchase_multi(
     total_shipping,
     purchase_date,
     condition="new",
-    existing_instance_ids=None
+    existing_instance_ids=None,
+    price_method=EQUAL_FIRST,
+    shipping_method=EQUAL_FIRST,
+    row_order=None,
+    manual_prices=None,
+    manual_shipping=None,
 ):
     existing_instance_ids = existing_instance_ids or []
 
@@ -397,26 +394,30 @@ def create_purchase_multi(
             "Количество экземпляров должно быть больше нуля."
         )
 
-    purchase_prices = distribute_amount(
-        total_purchase_price,
-        total_count
-    )
-
-    purchase_shippings = distribute_amount(
-        total_shipping,
-        total_count
-    )
-
-    purchase_shippings = distribute_amount(
-        total_shipping,
-        total_count
-    )
-
     connection = get_connection()
 
     try:
         cursor = connection.cursor()
+        new, existing = get_purchase_distribution(
+            connection,
+            items,
+            existing_instance_ids,
+            total_purchase_price,
+            total_shipping,
+            price_method,
+            shipping_method,
+            row_order,
+            manual_prices=manual_prices,
+            manual_shipping=manual_shipping
+        )
 
+        purchase_prices = [
+            price for price, _ in new + existing
+        ]
+
+        purchase_shippings = [
+            ship for _, ship in new + existing
+        ]
         purchase_number = get_next_purchase_number()
 
         cursor.execute(
@@ -628,6 +629,8 @@ def create_purchase_multi(
                 )
             )
 
+            recalculate_instance_profit(connection, instance_id)
+
             price_index += 1
 
         connection.commit()
@@ -648,6 +651,11 @@ def update_purchase(
     purchase_date,
     items,
     existing_instance_ids=None,
+    price_method=KEEP,
+    shipping_method=KEEP,
+    row_order=None,
+    manual_prices=None,
+    manual_shipping=None,
 ):
     existing_instance_ids = existing_instance_ids or []
 
@@ -693,7 +701,21 @@ def update_purchase(
                 "product_id": product_id,
                 "count": count,
             })
+        new, existing = get_purchase_distribution(
+            connection,
+            new_items,
+            existing_instance_ids,
+            total_purchase_price,
+            total_shipping,
+            price_method,
+            shipping_method,
+            row_order,
+            purchase_id,
+            manual_prices=manual_prices,
+            manual_shipping=manual_shipping
+        )
 
+        final_ids = list(existing_instance_ids)
         # Проверяем экземпляры, которые исключаются из закупки.
         removed_ids = old_ids - kept_ids
 
@@ -803,19 +825,18 @@ def update_purchase(
                     """,
                     (internal_number, item["product_id"], purchase_date)
                 )
-                kept_ids.add(cursor.lastrowid)
-
-        final_ids = list(kept_ids)
+                final_ids.append(cursor.lastrowid)
 
         if not final_ids:
             raise ValueError("В закупке должен остаться хотя бы один экземпляр.")
 
-        purchase_prices = distribute_amount(
-            total_purchase_price, len(final_ids)
-        )
-        purchase_shippings = distribute_amount(
-            total_shipping, len(final_ids)
-        )
+        purchase_prices = [
+            price for price, _ in existing + new
+        ]
+
+        purchase_shippings = [
+            ship for _, ship in existing + new
+        ]
 
         cursor.execute(
             """
@@ -959,37 +980,7 @@ def update_purchase(
                 )
 
             # Пересчитываем прибыль активных продаж экземпляра.
-            cursor.execute(
-                """
-                SELECT id, sale_price, buyer_shipping, packaging, commission
-                FROM sale_items
-                WHERE instance_id = ?
-                  AND active = 1
-                """,
-                (instance_id,)
-            )
-
-            for sale in cursor.fetchall():
-                sale_item_id, sale_price, buyer_shipping, packaging, commission = sale
-
-                profit = (
-                    sale_price
-                    - buyer_shipping
-                    - packaging
-                    - commission
-                    - purchase_price
-                    - purchase_shipping
-                )
-
-                cursor.execute(
-                    """
-                    UPDATE sale_items
-                    SET profit = ?
-                    WHERE id = ?
-                      AND active = 1
-                    """,
-                    (profit, sale_item_id)
-                )
+            recalculate_instance_profit(connection, instance_id)
 
         connection.commit()
 
@@ -1063,3 +1054,84 @@ def get_purchase_id_by_instance(instance_id):
 
     finally:
         connection.close()
+def sync_instance_purchase_cost(connection, instance_id):
+    rows = connection.execute(
+        """
+        SELECT
+            i.purchase_price,
+            i.purchase_shipping,
+            pi.purchase_id
+        FROM instances i
+        JOIN purchase_items pi
+            ON pi.instance_id = i.id
+        WHERE i.id = ?
+        """,
+        (instance_id,)
+    ).fetchall()
+
+    # Экземпляр не связан с закупкой
+    if not rows:
+        return
+
+    if len(rows) != 1:
+        raise ValueError(
+            "Экземпляр связан с несколькими позициями закупки."
+        )
+
+    purchase_price, purchase_shipping, purchase_id = rows[0]
+
+    # Обновляем стоимость экземпляра в документе закупки
+    connection.execute(
+        """
+        UPDATE purchase_items
+        SET allocated_purchase_price = ?,
+            allocated_shipping = ?
+        WHERE purchase_id = ?
+          AND instance_id = ?
+        """,
+        (
+            purchase_price,
+            purchase_shipping,
+            purchase_id,
+            instance_id
+        )
+    )
+
+    # Пересчитываем общие суммы документа закупки
+    connection.execute(
+        """
+        UPDATE purchases
+        SET total_purchase_price = (
+            SELECT COALESCE(SUM(allocated_purchase_price), 0)
+            FROM purchase_items
+            WHERE purchase_id = ?
+        ),
+        total_shipping = (
+            SELECT COALESCE(SUM(allocated_shipping), 0)
+            FROM purchase_items
+            WHERE purchase_id = ?
+        )
+        WHERE id = ?
+        """,
+        (
+            purchase_id,
+            purchase_id,
+            purchase_id
+        )
+    )
+
+    # Обновляем стоимость в истории закупки
+    connection.execute(
+        """
+        UPDATE events
+        SET amount = ?
+        WHERE event_type = 'purchase'
+          AND purchase_id = ?
+          AND instance_id = ?
+        """,
+        (
+            purchase_price + purchase_shipping,
+            purchase_id,
+            instance_id
+        )
+    )

@@ -24,7 +24,11 @@ from PySide6.QtWidgets import (
 )
 
 from app_paths import DB_PATH
-
+from ui.purchase_distribution_settings import (
+    DISTRIBUTION_OPTIONS,
+    get_purchase_distribution_defaults,
+    save_purchase_distribution_defaults,
+)
 
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
@@ -308,19 +312,21 @@ class SettingsDialog(QDialog):
         new_products_page = QWidget()
         new_products_layout = QVBoxLayout(new_products_page)
 
-        new_products_title = QLabel("Значения для новых товаров")
+        new_products_title = QLabel("Значения по умолчанию")
         new_products_title.setStyleSheet(
             "font-size: 20px; font-weight: bold;"
         )
         new_products_layout.addWidget(new_products_title)
 
+        products_subtitle = QLabel("Новые товары")
+        products_subtitle.setStyleSheet("font-weight: bold;")
+        new_products_layout.addWidget(products_subtitle)
         new_products_layout.addWidget(
             QLabel(
                 "Значения, автоматически подставляемые "
                 "при создании нового товара."
             )
         )
-
         delivery_default_label = QLabel(
             "Доставка по умолчанию:"
         )
@@ -352,6 +358,47 @@ class SettingsDialog(QDialog):
             self.default_commission_combo
         )
 
+        new_products_layout.addSpacing(16)
+
+        purchases_subtitle = QLabel("Документы закупки")
+        purchases_subtitle.setStyleSheet("font-weight: bold;")
+        new_products_layout.addWidget(purchases_subtitle)
+
+        purchases_hint = QLabel(
+            "Настройки применяются при создании "
+            "новых документов закупки."
+        )
+
+        purchases_hint.setWordWrap(True)
+        new_products_layout.addWidget(purchases_hint)
+        new_products_layout.addWidget(
+            QLabel("Распределение закупочной стоимости:")
+        )
+
+        self.default_purchase_price_combo = QComboBox()
+
+        new_products_layout.addWidget(
+            self.default_purchase_price_combo
+        )
+
+        new_products_layout.addWidget(
+            QLabel("Распределение закупочной доставки:")
+        )
+
+        self.default_purchase_shipping_combo = QComboBox()
+
+        new_products_layout.addWidget(
+            self.default_purchase_shipping_combo
+        )
+
+        for combo in (
+            self.default_purchase_price_combo,
+            self.default_purchase_shipping_combo,
+        ):
+            for label, method in DISTRIBUTION_OPTIONS:
+                combo.addItem(label, method)
+
+
         new_products_layout.addStretch()
 
         # Добавляем страницы
@@ -377,6 +424,15 @@ class SettingsDialog(QDialog):
         self.load_delivery_options()
         self.load_commission_formula()
         self.load_new_product_defaults()
+        self.load_purchase_defaults()
+
+        self.default_purchase_price_combo.currentIndexChanged.connect(
+            self.save_purchase_defaults
+        )
+
+        self.default_purchase_shipping_combo.currentIndexChanged.connect(
+            self.save_purchase_defaults
+        )
 
         self.default_delivery_combo.currentIndexChanged.connect(
             self.save_new_product_defaults
@@ -384,7 +440,22 @@ class SettingsDialog(QDialog):
         self.default_commission_combo.currentIndexChanged.connect(
             self.save_new_product_defaults
         )
+    def load_purchase_defaults(self):
+        price, shipping = get_purchase_distribution_defaults()
 
+        self.default_purchase_price_combo.setCurrentIndex(
+            self.default_purchase_price_combo.findData(price)
+        )
+
+        self.default_purchase_shipping_combo.setCurrentIndex(
+            self.default_purchase_shipping_combo.findData(shipping)
+        )
+
+    def save_purchase_defaults(self, *_):
+        save_purchase_distribution_defaults(
+            self.default_purchase_price_combo.currentData(),
+            self.default_purchase_shipping_combo.currentData()
+        )
     def load_new_product_defaults(self):
         settings = QSettings("ARIS", "ARIS")
 

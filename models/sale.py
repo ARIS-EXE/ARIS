@@ -1,4 +1,5 @@
 from database.database import get_connection
+from models.calculations import calculate_profit
 def finalize_sale(
     sale_date,
     comment,
@@ -52,13 +53,13 @@ def finalize_sale(
                 cursor.fetchone()
             )
 
-            profit = (
-                item["sale_price"]
-                - item["buyer_shipping"]
-                - item["packaging"]
-                - item["commission"]
-                - purchase_price
-                - purchase_shipping
+            profit = calculate_profit(
+                item["sale_price"],
+                item["buyer_shipping"],
+                item["packaging"],
+                item["commission"],
+                purchase_price,
+                purchase_shipping
             )
 
             cursor.execute(
@@ -441,14 +442,13 @@ def add_sale_item(
             raise ValueError(
                 "Этот экземпляр уже добавлен в продажу."
             )
-        profit = (
-            sale_price
-            + buyer_shipping
-            - buyer_shipping
-            - commission
-            - packaging
-            - purchase_price
-            - purchase_shipping
+        profit = calculate_profit(
+            sale_price,
+            buyer_shipping,
+            packaging,
+            commission,
+            purchase_price,
+            purchase_shipping
         )
 
         connection.execute(
@@ -715,13 +715,13 @@ def update_sale_item(
         purchase_price = row[0] or 0
         purchase_shipping = row[1] or 0
 
-        profit = (
-            sale_price
-            - buyer_shipping
-            - packaging
-            - commission
-            - purchase_price
-            - purchase_shipping
+        profit = calculate_profit(
+            sale_price,
+            buyer_shipping,
+            packaging,
+            commission,
+            purchase_price,
+            purchase_shipping
         )
 
         cursor.execute(

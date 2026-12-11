@@ -3,7 +3,10 @@ from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
+    QComboBox,
     QFormLayout,
+    QGridLayout,
+    QSizePolicy,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -30,6 +33,14 @@ from models.purchase import (
     update_purchase,
     get_unlinked_instances,
 )
+from models.distribution import KEEP, MANUAL
+from models.purchase_distribution import (
+    get_purchase_distribution
+)
+from ui.purchase_distribution_settings import (
+    DISTRIBUTION_OPTIONS,
+    get_purchase_distribution_defaults,
+)
 from ui.context_menus import (
     add_open_product_action,
     add_open_instance_action,
@@ -52,6 +63,8 @@ class PurchaseCard(QWidget):
         self.purchase_saved = False
         self.purchase_id = purchase_id
         self.read_only = read_only
+        self._manual_prepared = False
+        self._distribution_valid = False
         layout = QVBoxLayout()
 
         # ============================================================
@@ -59,47 +72,15 @@ class PurchaseCard(QWidget):
         # ============================================================
 
 
-
-        self.total_count_text_label = QLabel(
-            "Общее количество:"
-        )
-        self.total_count_text_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight
-            | Qt.AlignmentFlag.AlignVCenter
-        )
-
-        self.total_count_value_label = QLabel("0")
-        self.total_count_value_label.setAlignment(
-            Qt.AlignmentFlag.AlignRight
-            | Qt.AlignmentFlag.AlignVCenter
-        )
-
-        self.total_count_layout = QHBoxLayout()
-        self.total_count_layout.addWidget(
-            self.total_count_text_label,
-            1
-        )
-        self.total_count_layout.addWidget(
-            self.total_count_value_label
-        )
-        self.total_profit_text_label = QLabel("Прибыль:")
-
-        self.total_profit_value_label = QLabel("0")
-
-        self.total_profit_layout = QHBoxLayout()
-        self.total_profit_layout.addWidget(
-            self.total_profit_text_label
-        )
-        self.total_profit_layout.addWidget(
-            self.total_profit_value_label
-        )
         self.items_table = QTableWidget()
-        self.items_table.setColumnCount(4)
+        self.items_table.setColumnCount(6)
 
         self.items_table.installEventFilter(self)
         self.items_table.setHorizontalHeaderLabels([
             "Товар",
             "Количество",
+            "Цена закупки",
+            "Доставка",
             "Себестоимость",
             "Прибыль"
         ])
@@ -110,7 +91,7 @@ class PurchaseCard(QWidget):
         )
 
 
-        for column in (1, 2, 3):
+        for column in (1, 2, 3, 4, 5):
             self.items_table.horizontalHeader().setSectionResizeMode(
                 column,
                 QHeaderView.ResizeMode.ResizeToContents
@@ -133,81 +114,62 @@ class PurchaseCard(QWidget):
             self.items_table,
             1
         )
-        totals_layout = QHBoxLayout()
+        self.totals_widget = QWidget()
+        self.totals_widget.setFixedHeight(
+            self.fontMetrics().height() + 14
+        )
 
-        totals_layout.addStretch()
+        self.totals_viewport = QWidget(self.totals_widget)
+        self.total_labels = []
 
-        totals_layout.addLayout(self.total_count_layout)
-        totals_layout.addSpacing(30)
-        totals_layout.addLayout(self.total_profit_layout)
+        for column in range(self.items_table.columnCount()):
+            label = QLabel(
+                "Итого:" if column == 0 else "0",
+                self.totals_viewport
+            )
 
-        layout.addLayout(totals_layout)
+            label.setStyleSheet("font-weight: bold;")
+            label.setContentsMargins(4, 0, 4, 0)
+
+            label.setAlignment(
+                (Qt.AlignmentFlag.AlignLeft if column == 0
+                 else Qt.AlignmentFlag.AlignRight)
+                | Qt.AlignmentFlag.AlignVCenter
+            )
+
+            self.total_labels.append(label)
+
+        layout.addWidget(self.totals_widget)
+
+        header = self.items_table.horizontalHeader()
+
+        header.sectionResized.connect(
+            self.sync_totals_columns
+        )
+
+        header.geometriesChanged.connect(
+            self.sync_totals_columns
+        )
+
+        self.items_table.horizontalScrollBar().valueChanged.connect(
+            self.sync_totals_columns
+        )
+
+        self.items_table.viewport().installEventFilter(self)
+
+        self.sync_totals_columns()
         # ============================================================
         # Основная рабочая область
         # ============================================================
 
         main_area = QHBoxLayout()
+        main_area.setSpacing(12)
 
-        # ------------------------------------------------------------
-        # Левая часть — примерно 2/3 окна
-        # ------------------------------------------------------------
+        # ============================================================
+        # Левая часть — поиск товара
+        # ============================================================
 
         left_area = QVBoxLayout()
-
-        # Дата + стоимость + доставка
-        info_layout = QHBoxLayout()
-
-        info_layout.addWidget(
-            QLabel("Дата закупки:")
-        )
-
-        self.purchase_date = QDateEdit()
-        self.purchase_date.setDate(
-            QDate.currentDate()
-        )
-        self.purchase_date.setCalendarPopup(
-            True
-        )
-
-        info_layout.addWidget(
-            self.purchase_date
-        )
-
-        info_layout.addWidget(
-            QLabel("Стоимость товара:")
-        )
-
-        self.total_purchase_price = QSpinBox()
-        self.total_purchase_price.setRange(
-            0,
-            100_000_000
-        )
-        self.total_purchase_price.setSpecialValueText(" ")
-        info_layout.addWidget(
-            self.total_purchase_price
-        )
-
-        info_layout.addWidget(
-            QLabel("Доставка:")
-        )
-
-        self.total_shipping = QSpinBox()
-        self.total_shipping.setRange(
-            0,
-            100_000_000
-        )
-        self.total_shipping.setSpecialValueText(" ")
-        info_layout.addWidget(
-            self.total_shipping
-        )
-
-        left_area.addLayout(
-            info_layout
-        )
-
-        # ------------------------------------------------------------
-        # Поиск товара
-        # ------------------------------------------------------------
 
         self.product_search = QLineEdit()
 
@@ -223,14 +185,12 @@ class PurchaseCard(QWidget):
             self.product_search
         )
 
-        # ------------------------------------------------------------
-        # Результаты поиска
-        # ------------------------------------------------------------
-
         self.product_list = QListWidget()
+
         self.product_list.doubleClicked.connect(
             self.add_product_from_double_click
         )
+
         self.product_list.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
         )
@@ -238,54 +198,161 @@ class PurchaseCard(QWidget):
         self.product_list.customContextMenuRequested.connect(
             self.show_product_list_context_menu
         )
+
         self.product_list.currentItemChanged.connect(
             self.update_product_image
         )
+
+        self.product_list.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Ignored
+        )
+
         left_area.addWidget(
-            self.product_list
+            self.product_list,
+            1
+        )
+
+        main_area.addLayout(
+            left_area,
+            4
+        )
+
+        # ============================================================
+        # Центральная часть — параметры закупки
+        # ============================================================
+
+        controls_layout = QGridLayout()
+
+        controls_layout.setHorizontalSpacing(8)
+        controls_layout.setVerticalSpacing(5)
+
+        controls_layout.setColumnStretch(0, 1)
+        controls_layout.setColumnStretch(1, 1)
+
+        controls_layout.setAlignment(
+            Qt.AlignmentFlag.AlignTop
         )
 
         # ------------------------------------------------------------
-        # Количество + добавление
+        # Дата закупки
         # ------------------------------------------------------------
 
-        add_layout = QHBoxLayout()
-        add_layout.setAlignment(Qt.AlignTop)
-        self.new_product_button = QPushButton(
-            "+ Новый товар"
+        self.purchase_date = QDateEdit()
+
+        self.purchase_date.setDate(
+            QDate.currentDate()
         )
 
-        self.new_product_button.setFixedWidth(
-            180
+        self.purchase_date.setCalendarPopup(True)
+
+        controls_layout.addWidget(
+            QLabel("Дата закупки:"),
+            0,
+            0
         )
 
-        self.new_product_button.clicked.connect(
-            self.main_window.open_new_product
+        controls_layout.addWidget(
+            self.purchase_date,
+            0,
+            1
         )
 
-        add_layout.addWidget(
-            self.new_product_button,
-            alignment=Qt.AlignTop
+        # ------------------------------------------------------------
+        # Закупочная стоимость
+        # ------------------------------------------------------------
+
+        self.total_purchase_price = QSpinBox()
+
+        self.total_purchase_price.setRange(
+            0,
+            100_000_000
         )
 
-        add_layout.addWidget(
-            QLabel("Количество:"),
-            alignment=Qt.AlignTop
-        )
+        self.total_purchase_price.setSpecialValueText(" ")
 
-        self.count = QSpinBox()
-        self.count.setRange(
+        controls_layout.addWidget(
+            QLabel("Стоимость товара:"),
             1,
-            10000
+            0
         )
 
-        add_layout.addWidget(
-            self.count,
-            alignment=Qt.AlignTop
+        controls_layout.addWidget(
+            self.total_purchase_price,
+            1,
+            1
         )
 
-        # Вертикальный блок кнопок добавления
-        buttons_layout = QVBoxLayout()
+        self.price_distribution_combo = QComboBox()
+
+        self.price_distribution_balance = QLabel(
+            "Осталось распределить: 0"
+        )
+
+        self.price_distribution_balance.setWordWrap(True)
+
+        controls_layout.addWidget(
+            self.price_distribution_balance,
+            2,
+            0
+        )
+
+        controls_layout.addWidget(
+            self.price_distribution_combo,
+            2,
+            1
+        )
+
+        # ------------------------------------------------------------
+        # Закупочная доставка
+        # ------------------------------------------------------------
+
+        self.total_shipping = QSpinBox()
+
+        self.total_shipping.setRange(
+            0,
+            100_000_000
+        )
+
+        self.total_shipping.setSpecialValueText(" ")
+
+        controls_layout.addWidget(
+            QLabel("Доставка:"),
+            3,
+            0
+        )
+
+        controls_layout.addWidget(
+            self.total_shipping,
+            3,
+            1
+        )
+
+        self.shipping_distribution_combo = QComboBox()
+
+        self.shipping_distribution_balance = QLabel(
+            "Осталось распределить: 0"
+        )
+
+        self.shipping_distribution_balance.setWordWrap(True)
+
+        controls_layout.addWidget(
+            self.shipping_distribution_balance,
+            4,
+            0
+        )
+
+        controls_layout.addWidget(
+            self.shipping_distribution_combo,
+            4,
+            1
+        )
+
+        self.configure_distribution_options()
+
+        # ------------------------------------------------------------
+        # Добавление товара и количество
+        # ------------------------------------------------------------
 
         self.add_button = QPushButton(
             "Добавить товар"
@@ -295,38 +362,84 @@ class PurchaseCard(QWidget):
             self.add_product
         )
 
+        controls_layout.addWidget(
+            self.add_button,
+            5,
+            0
+        )
+
+        count_layout = QHBoxLayout()
+
+        count_layout.addWidget(
+            QLabel("Количество:")
+        )
+
+        self.count = QSpinBox()
+
+        self.count.setRange(
+            1,
+            10000
+        )
+
+        count_layout.addWidget(
+            self.count,
+            1
+        )
+
+        controls_layout.addLayout(
+            count_layout,
+            5,
+            1
+        )
+
+        # ------------------------------------------------------------
+        # Новый товар и существующий экземпляр
+        # ------------------------------------------------------------
+
+        self.new_product_button = QPushButton(
+            "+ Новый товар"
+        )
+
+        self.new_product_button.clicked.connect(
+            self.main_window.open_new_product
+        )
+
         self.add_existing_instance_button = QPushButton(
-            "Добавить существующий экземпляр"
+            "Добавить существующий\nэкземпляр"
         )
 
         self.add_existing_instance_button.clicked.connect(
             self.add_existing_instance
         )
 
-        buttons_layout.addWidget(
-            self.add_button
+        row_height = max(
+            self.new_product_button.sizeHint().height(),
+            self.add_existing_instance_button.sizeHint().height()
         )
 
-        buttons_layout.addWidget(
-            self.add_existing_instance_button
+        self.new_product_button.setMinimumHeight(
+            row_height
         )
 
-        add_layout.addLayout(
-            buttons_layout
+        self.add_existing_instance_button.setMinimumHeight(
+            row_height
         )
 
-        left_area.addLayout(
-            add_layout
+        controls_layout.addWidget(
+            self.new_product_button,
+            6,
+            0
+        )
+
+        controls_layout.addWidget(
+            self.add_existing_instance_button,
+            6,
+            1
         )
 
         # ------------------------------------------------------------
         # Сохранение
         # ------------------------------------------------------------
-        save_buttons_layout = QVBoxLayout()
-        save_buttons_layout.setContentsMargins(0, 0, 0, 0)
-        save_buttons_layout.setSpacing(
-            buttons_layout.spacing()
-        )
 
         self.save_button = QPushButton(
             "Сохранить закупку"
@@ -344,46 +457,21 @@ class PurchaseCard(QWidget):
             self.save_purchase_and_close
         )
 
-        buttons_width = max(
-            self.add_button.sizeHint().width(),
-            self.add_existing_instance_button.sizeHint().width()
+        controls_layout.addWidget(
+            self.save_button,
+            7,
+            0
         )
 
-        self.add_button.setMinimumWidth(buttons_width)
-        self.add_existing_instance_button.setMinimumWidth(
-            buttons_width
-        )
-
-        self.save_button.setFixedWidth(buttons_width)
-        self.save_close_button.setFixedWidth(buttons_width)
-
-        save_buttons_layout.addWidget(
-            self.save_button
-        )
-
-        save_buttons_layout.addWidget(
-            self.save_close_button
-        )
-
-        save_buttons_layout.addStretch()
-
-        add_layout.setAlignment(
-            buttons_layout,
-            Qt.AlignTop
-        )
-
-        add_layout.setAlignment(
-            save_buttons_layout,
-            Qt.AlignTop
-        )
-
-        add_layout.addLayout(
-            save_buttons_layout
+        controls_layout.addWidget(
+            self.save_close_button,
+            7,
+            1
         )
 
         main_area.addLayout(
-            left_area,
-            2
+            controls_layout,
+            3
         )
 
         # ============================================================
@@ -403,12 +491,25 @@ class PurchaseCard(QWidget):
         self.product_image.setMinimumWidth(
             200
         )
-
+        self.product_image.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Ignored
+        )
         main_area.addWidget(
             self.product_image,
-            1
+            2
+        )
+        self.items_table.currentCellChanged.connect(
+            self.update_table_product_image
         )
 
+        self.items_table.cellClicked.connect(
+            self.update_table_product_image
+        )
+
+        self.product_list.itemClicked.connect(
+            self.update_product_image
+        )
         # ============================================================
         # Добавляем рабочую область
         # ============================================================
@@ -430,7 +531,34 @@ class PurchaseCard(QWidget):
 
         if self.read_only:
             self.set_read_only_mode()
+        self.total_purchase_price.valueChanged.connect(
+            self.refresh_distribution_preview
+        )
+
+        self.total_shipping.valueChanged.connect(
+            self.refresh_distribution_preview
+        )
+
+        self.price_distribution_combo.currentIndexChanged.connect(
+            self.refresh_distribution_preview
+        )
+
+        self.shipping_distribution_combo.currentIndexChanged.connect(
+            self.refresh_distribution_preview
+        )
+
+        self.items_table.itemChanged.connect(
+            self.on_manual_amount_changed
+        )
+
+        self.refresh_distribution_preview()
+
     def eventFilter(self, obj, event):
+        if (
+            obj is self.items_table.viewport()
+            and event.type() == event.Type.Resize
+        ):
+            self.sync_totals_columns()
         if (
             obj is self.items_table
             and event.type() == event.Type.KeyPress
@@ -455,11 +583,52 @@ class PurchaseCard(QWidget):
             return True
 
         return super().eventFilter(obj, event)
+
+    def configure_distribution_options(self):
+
+        for combo in (
+            self.price_distribution_combo,
+            self.shipping_distribution_combo,
+        ):
+            combo.clear()
+
+            if self.purchase_id is not None:
+                combo.addItem(
+                    "Не перераспределять",
+                    KEEP
+                )
+
+            for label, method in DISTRIBUTION_OPTIONS:
+                combo.addItem(label, method)
+
+        if self.purchase_id is None:
+
+            price, shipping = (
+                get_purchase_distribution_defaults()
+            )
+
+        else:
+
+            price = KEEP
+            shipping = KEEP
+
+        self.price_distribution_combo.setCurrentIndex(
+            self.price_distribution_combo.findData(price)
+        )
+
+        self.shipping_distribution_combo.setCurrentIndex(
+            self.shipping_distribution_combo.findData(shipping)
+        )
+
     def set_read_only_mode(self):
+        self.items_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
         self.purchase_date.setEnabled(False)
         self.total_purchase_price.setEnabled(False)
         self.total_shipping.setEnabled(False)
-
+        self.price_distribution_combo.setEnabled(False)
+        self.shipping_distribution_combo.setEnabled(False)
         self.product_search.setEnabled(False)
         self.product_list.setEnabled(False)
         self.count.setEnabled(False)
@@ -469,6 +638,7 @@ class PurchaseCard(QWidget):
         self.add_existing_instance_button.setEnabled(False)
         self.save_button.setEnabled(False)
         self.save_close_button.setEnabled(False)
+
     def load_products(self):
         connection = get_connection()
 
@@ -496,6 +666,7 @@ class PurchaseCard(QWidget):
         self.all_products = products
 
         self.update_product_list()
+
     def update_product_list(self):
         search_text = (
             self.product_search.text()
@@ -561,19 +732,65 @@ class PurchaseCard(QWidget):
                 image_path
             )
             self.product_list.addItem(item)
-    def update_product_image(self, current, previous):
+
+    def update_product_image(self, current, previous=None):
         if current is None:
             self.product_image_pixmap = QPixmap()
-
             self.product_image.clear()
-            self.product_image.setText(
-                "Фото товара"
-            )
+            self.product_image.setText("Фото товара")
             return
 
-        image_filename = current.data(
-            1001
+        self.show_product_image(current.data(1001))
+
+    def update_table_product_image(self, row, column, *args):
+        product_item = (
+            self.items_table.item(row, 0)
+            if row >= 0
+            else None
         )
+
+        if product_item is None:
+            self.update_product_image(None)
+            return
+
+        product_id = product_item.data(1000)
+        instance_id = product_item.data(Qt.UserRole + 1)
+
+        connection = get_connection()
+
+        try:
+            if product_id is not None:
+                result = connection.execute(
+                    """
+                    SELECT image_path
+                    FROM products
+                    WHERE id = ?
+                    """,
+                    (product_id,)
+                ).fetchone()
+
+            elif instance_id is not None:
+                result = connection.execute(
+                    """
+                    SELECT p.image_path
+                    FROM instances i
+                    JOIN products p ON p.id = i.product_id
+                    WHERE i.id = ?
+                    """,
+                    (instance_id,)
+                ).fetchone()
+
+            else:
+                result = None
+
+        finally:
+            connection.close()
+
+        self.show_product_image(
+            result[0] if result else None
+        )
+
+    def show_product_image(self, image_filename):
 
         if not image_filename:
             self.product_image_pixmap = QPixmap()
@@ -611,6 +828,7 @@ class PurchaseCard(QWidget):
         self.product_image_pixmap = pixmap
 
         self.update_product_image_size()
+
     def update_product_image_size(self):
         if self.product_image_pixmap.isNull():
             return
@@ -624,12 +842,15 @@ class PurchaseCard(QWidget):
         self.product_image.setPixmap(
             scaled_pixmap
         )
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
 
         self.update_product_image_size()
+
     def add_product_from_double_click(self, index):
         self.add_product()
+
     def add_product(self):
         selected_item = self.product_list.currentItem()
 
@@ -669,6 +890,7 @@ class PurchaseCard(QWidget):
 
             if (
                 product_item.data(Qt.UserRole + 1) is None
+                and product_item.data(1002) is None
                 and existing_product_id == product_id
             ):
                 current_count = int(
@@ -679,7 +901,7 @@ class PurchaseCard(QWidget):
                     str(current_count + count)
                 )
 
-                self.update_total_count()
+                self.refresh_distribution_preview()
                 self.count.setValue(1)
                 return
 
@@ -702,7 +924,10 @@ class PurchaseCard(QWidget):
         count_item = QTableWidgetItem(
             str(count)
         )
-
+        count_item.setTextAlignment(
+            Qt.AlignmentFlag.AlignRight
+            | Qt.AlignmentFlag.AlignVCenter
+        )
         self.items_table.setItem(
             row,
             0,
@@ -714,8 +939,9 @@ class PurchaseCard(QWidget):
             1,
             count_item
         )
-        self.update_total_count()
+        self.refresh_distribution_preview()
         self.count.setValue(1)
+
     def add_instance_to_purchase(self, instance_id):
         from models.instance import get_instance
 
@@ -785,10 +1011,14 @@ class PurchaseCard(QWidget):
         product_item.setData(Qt.UserRole, None)
 
         count_item = QTableWidgetItem("1")
-
+        count_item.setTextAlignment(
+            Qt.AlignmentFlag.AlignRight
+            | Qt.AlignmentFlag.AlignVCenter
+        )
         self.items_table.setItem(row, 0, product_item)
         self.items_table.setItem(row, 1, count_item)
-        self.update_total_count()
+        self.refresh_distribution_preview()
+
     def add_existing_instance(self):
         instances = get_unlinked_instances()
 
@@ -889,47 +1119,56 @@ class PurchaseCard(QWidget):
         product_item.setData(Qt.UserRole, None)
 
         count_item = QTableWidgetItem("1")
-
+        count_item.setTextAlignment(
+            Qt.AlignmentFlag.AlignRight
+            | Qt.AlignmentFlag.AlignVCenter
+        )
         self.items_table.setItem(row, 0, product_item)
         self.items_table.setItem(row, 1, count_item)
-        self.update_total_count()
+        self.refresh_distribution_preview()
 
-    def update_total_count(self):
-        total = 0
+    def sync_totals_columns(self, *_):
+        viewport = self.items_table.viewport().geometry()
+        height = self.totals_widget.height()
 
-        for row in range(self.items_table.rowCount()):
-            count_item = self.items_table.item(row, 1)
+        self.totals_viewport.setGeometry(
+            viewport.x(),
+            0,
+            viewport.width(),
+            height
+        )
 
-            if count_item is not None:
-                try:
-                    total += int(count_item.text())
-                except ValueError:
+        header = self.items_table.horizontalHeader()
+
+        for column, label in enumerate(self.total_labels):
+            label.setGeometry(
+                header.sectionViewportPosition(column),
+                0,
+                header.sectionSize(column),
+                height
+            )
+
+    def update_table_totals(self):
+        for column in range(
+            1,
+            self.items_table.columnCount()
+        ):
+            total = 0
+
+            for row in range(self.items_table.rowCount()):
+                item = self.items_table.item(row, column)
+
+                if item is None:
                     continue
 
-        self.total_count_value_label.setText(str(total))
+                value = item.text().replace(",", "").strip()
 
-    def update_total_profit(self):
-        total_profit = 0
+                if value:
+                    total += int(value)
 
-        for row in range(self.items_table.rowCount()):
-            profit_item = self.items_table.item(row, 3)
-
-            if profit_item is None:
-                continue
-
-            value = profit_item.text().replace(",", "").strip()
-
-            if not value:
-                continue
-
-            try:
-                total_profit += float(value)
-            except ValueError:
-                continue
-
-        self.total_profit_value_label.setText(
-            f"{total_profit:,.0f}"
-        )
+            self.total_labels[column].setText(
+                f"{total:,}"
+            )
 
     def show_context_menu(self, position):
         item = self.items_table.itemAt(position)
@@ -1040,9 +1279,23 @@ class PurchaseCard(QWidget):
             and action == delete_row_action
         ):
             self.items_table.removeRow(row)
-            self.update_total_count()
+            self.refresh_distribution_preview()
 
     def load_purchase(self, purchase_id):
+
+        self._manual_prepared = False
+
+        self._loading_purchase = True
+
+        try:
+            self._load_purchase(purchase_id)
+
+        finally:
+            self._loading_purchase = False
+
+        self.refresh_distribution_preview()
+
+    def _load_purchase(self, purchase_id):
         from models.purchase import get_purchases, get_purchase_items
 
         purchase = None
@@ -1084,8 +1337,6 @@ class PurchaseCard(QWidget):
         )
 
         self.items_table.setRowCount(0)
-
-        self.total_profit_value_label.setText("0")
 
         purchase_items = get_purchase_items(purchase_id)
 
@@ -1132,36 +1383,38 @@ class PurchaseCard(QWidget):
             )
 
             count_item = QTableWidgetItem("1")
-            cost = (
-                allocated_price or 0
-            ) + (
-                allocated_shipping or 0
+            count_item.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight
+                | Qt.AlignmentFlag.AlignVCenter
+            )
+            price = allocated_price or 0
+            shipping = allocated_shipping or 0
+
+            values = (
+                price,
+                shipping,
+                price + shipping,
+                sale_profit
             )
 
-            cost_item = QTableWidgetItem(
-                f"{cost:,.0f}"
-            )
-
-            profit_item = QTableWidgetItem(
-                ""
-                if sale_profit is None
-                else f"{sale_profit:,.0f}"
-            )
-
-            self.items_table.setItem(
-                row,
-                2,
-                cost_item
-            )
-
-            self.items_table.setItem(
-                row,
-                3,
-                profit_item
-            )
             self.items_table.setItem(row, 0, product_item)
             self.items_table.setItem(row, 1, count_item)
-            self.update_total_count()
+
+            for column, value in enumerate(values, start=2):
+                cell = QTableWidgetItem(
+                    "" if value is None else f"{value:,.0f}"
+                )
+
+                cell.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight
+                    | Qt.AlignmentFlag.AlignVCenter
+                )
+
+                self.items_table.setItem(
+                    row,
+                    column,
+                    cell
+                )
             if sale_profit is not None:
                 row_color = (
                     QColor(220, 245, 220)
@@ -1187,7 +1440,7 @@ class PurchaseCard(QWidget):
 
                     if item_cell is not None:
                         item_cell.setBackground(yellow)
-        self.update_total_profit()
+        self.update_table_totals()
         self.purchase_saved = True
 
         self.product_search.clear()
@@ -1207,16 +1460,666 @@ class PurchaseCard(QWidget):
         self.purchase_date.setEnabled(True)
         self.total_purchase_price.setEnabled(True)
         self.total_shipping.setEnabled(True)
+        self.configure_distribution_options()
 
+        self.price_distribution_combo.setEnabled(True)
+        self.shipping_distribution_combo.setEnabled(True)
         self.save_button.setText("Сохранить изменения")
-        self.update_total_count()
+        self.update_table_totals()
         if self.read_only:
             self.set_read_only_mode()
             self.save_button.setEnabled(False)
             self.save_close_button.setEnabled(False)
 
+    def update_distribution_balance(
+        self,
+        label,
+        total,
+        amounts
+    ):
+        distributed = sum(
+            value for value in amounts
+            if value is not None
+        )
+
+        balance = total - distributed
+
+        if balance < 0:
+            text = (
+                f"Превышение суммы: {abs(balance):,}"
+            )
+        else:
+            text = (
+                f"Осталось распределить: {balance:,}"
+            )
+
+        incomplete = any(
+            value is None for value in amounts
+        )
+
+        if incomplete:
+            text += " (не завершено)"
+
+        label.setText(text)
+
+        if balance != 0 or incomplete:
+            label.setStyleSheet(
+                "color: red;"
+            )
+        else:
+            label.setStyleSheet("")
+
+    def refresh_distribution_preview(self, *_):
+
+        if (
+            self.read_only
+            or getattr(self, "_loading_purchase", False)
+        ):
+            return
+
+        previous_state = self.items_table.blockSignals(True)
+
+        try:
+
+            self.update_temporary_instance_numbers()
+
+            self._refresh_distribution_preview()
+
+            self.update_manual_edit_flags()
+
+        finally:
+
+            self.items_table.blockSignals(previous_state)
+
+        self.update_distribution_buttons()
+
+    def _refresh_distribution_preview(self, *_):
+        self._distribution_valid = False
+        if (
+            self.read_only
+            or getattr(self, "_loading_purchase", False)
+        ):
+            return
+
+        row_order = self.get_distribution_row_order()
+
+        if not row_order:
+
+            self.update_distribution_balance(
+                self.price_distribution_balance,
+                self.total_purchase_price.value(),
+                []
+            )
+
+            self.update_distribution_balance(
+                self.shipping_distribution_balance,
+                self.total_shipping.value(),
+                []
+            )
+
+            self.update_table_totals()
+            return
+
+        items = [
+            {
+                "product_id": product_id,
+                "count": 1
+            }
+            for product_id, instance_id in row_order
+            if instance_id is None
+        ]
+
+        existing_instance_ids = [
+            instance_id
+            for _, instance_id in row_order
+            if instance_id is not None
+        ]
+
+        connection = get_connection()
+
+        try:
+            allocations = get_purchase_distribution(
+                connection,
+                items,
+                existing_instance_ids,
+                self.total_purchase_price.value(),
+                self.total_shipping.value(),
+                self.price_distribution_combo.currentData(),
+                self.shipping_distribution_combo.currentData(),
+                row_order=row_order,
+                purchase_id=self.purchase_id,
+                preview=True,
+                **self.get_manual_distribution_values()
+            )
+
+        except Exception as error:
+
+            self.price_distribution_balance.setText(
+                "Ошибка расчёта"
+            )
+
+            self.shipping_distribution_balance.setText(
+                "Ошибка расчёта"
+            )
+
+            for label in (
+                self.price_distribution_balance,
+                self.shipping_distribution_balance,
+            ):
+                label.setStyleSheet("color: red;")
+                label.setToolTip(str(error))
+
+            return
+
+        finally:
+            connection.close()
+
+        offset = 0
+
+        for row in range(self.items_table.rowCount()):
+
+            product_item = self.items_table.item(row, 0)
+            count_item = self.items_table.item(row, 1)
+
+            if product_item is None or count_item is None:
+                continue
+
+            count = int(count_item.text())
+
+            instance_id = product_item.data(
+                Qt.UserRole + 1
+            )
+
+            if instance_id is not None:
+                count = 1
+
+            row_allocations = allocations[
+                offset:offset + count
+            ]
+
+            offset += count
+
+            prices = [
+                price for price, _ in row_allocations
+            ]
+
+            shipping = [
+                ship for _, ship in row_allocations
+            ]
+
+            price = (
+                sum(prices)
+                if all(v is not None for v in prices)
+                else None
+            )
+
+            ship = (
+                sum(shipping)
+                if all(v is not None for v in shipping)
+                else None
+            )
+
+            cost = (
+                price + ship
+                if price is not None and ship is not None
+                else None
+            )
+
+            for column, value in enumerate(
+                (price, ship, cost),
+                start=2
+            ):
+
+                cell = self.items_table.item(
+                    row,
+                    column
+                )
+
+                if cell is None:
+                    cell = QTableWidgetItem()
+
+                    cell.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight
+                        | Qt.AlignmentFlag.AlignVCenter
+                    )
+
+                    self.items_table.setItem(
+                        row,
+                        column,
+                        cell
+                    )
+
+                cell.setText(
+                    "" if value is None else f"{value:,}"
+                )
+
+        self.update_distribution_balance(
+            self.price_distribution_balance,
+            self.total_purchase_price.value(),
+            [price for price, _ in allocations]
+        )
+
+        self.update_distribution_balance(
+            self.shipping_distribution_balance,
+            self.total_shipping.value(),
+            [ship for _, ship in allocations]
+        )
+
+        for label in (
+            self.price_distribution_balance,
+            self.shipping_distribution_balance,
+        ):
+            label.setToolTip("")
+
+        prices = [
+            price for price, _ in allocations
+        ]
+
+        shipping = [
+            ship for _, ship in allocations
+        ]
+
+        self._distribution_valid = (
+            bool(allocations)
+            and all(v is not None for v in prices)
+            and all(v is not None for v in shipping)
+            and sum(prices) == self.total_purchase_price.value()
+            and sum(shipping) == self.total_shipping.value()
+        )
+
+        self.update_table_totals()
+
+    def is_manual_distribution(self):
+        return (
+            self.price_distribution_combo.currentData() == MANUAL
+            or
+            self.shipping_distribution_combo.currentData() == MANUAL
+        )
+
+    def is_manual_distribution_prepared(self):
+        if not self._manual_prepared:
+            return False
+
+        for row in range(self.items_table.rowCount()):
+            product_item = self.items_table.item(row, 0)
+            count_item = self.items_table.item(row, 1)
+
+            if product_item is None or count_item is None:
+                return False
+
+            if product_item.data(Qt.UserRole + 1) is not None:
+                continue
+
+            if (
+                product_item.data(1002) is None
+                or count_item.text() != "1"
+            ):
+                return False
+
+        return True
+
+    def update_distribution_buttons(self):
+
+        if self.read_only:
+
+            self.save_button.setEnabled(False)
+            self.save_close_button.setEnabled(False)
+
+            return
+
+        save_text = (
+            "Сохранить закупку"
+            if self.purchase_id is None
+            else "Сохранить изменения"
+        )
+
+        self.save_button.setToolTip("")
+        self.save_close_button.setToolTip("")
+
+        if (
+            self.is_manual_distribution()
+            and not self.is_manual_distribution_prepared()
+        ):
+
+            self.save_button.setText(
+                "Подготовить распределение"
+            )
+
+            self.save_button.setEnabled(
+                self.items_table.rowCount() > 0
+            )
+
+            self.save_close_button.setEnabled(False)
+
+            self.save_close_button.setToolTip(
+                "Сначала подготовьте распределение стоимости."
+            )
+
+            return
+
+        self.save_button.setText(save_text)
+
+        valid = self._distribution_valid
+
+        self.save_button.setEnabled(valid)
+        self.save_close_button.setEnabled(valid)
+
+        if not valid:
+
+            hint = (
+                "Для сохранения закупки необходимо "
+                "распределить всю закупочную стоимость "
+                "и доставку между экземплярами. "
+                "Распределённые суммы должны совпадать "
+                "с общими суммами закупки."
+            )
+
+            self.save_button.setToolTip(hint)
+            self.save_close_button.setToolTip(hint)
+
+    def prepare_manual_distribution(self):
+
+        previous_state = self.items_table.blockSignals(True)
+
+        try:
+            for row in reversed(
+                range(self.items_table.rowCount())
+            ):
+                product_item = self.items_table.item(row, 0)
+                count_item = self.items_table.item(row, 1)
+
+                if product_item is None or count_item is None:
+                    continue
+
+                # Существующие экземпляры не разделяем.
+                if product_item.data(Qt.UserRole + 1) is not None:
+                    continue
+
+                # Уже подготовленные строки не изменяем.
+                if product_item.data(1002) is not None:
+                    continue
+
+                count = int(count_item.text())
+
+                product_name = product_item.text()
+
+                product_item.setData(
+                    1002,
+                    product_name
+                )
+
+                # Удаляем прежние групповые суммы.
+                for column in range(2, 6):
+                    self.items_table.takeItem(
+                        row,
+                        column
+                    )
+
+                for index in range(count):
+
+                    target_row = row + index
+
+                    if index > 0:
+                        self.items_table.insertRow(
+                            target_row
+                        )
+
+                        self.items_table.setItem(
+                            target_row,
+                            0,
+                            product_item.clone()
+                        )
+
+                    new_count_item = QTableWidgetItem("1")
+
+                    new_count_item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight
+                        | Qt.AlignmentFlag.AlignVCenter
+                    )
+
+                    self.items_table.setItem(
+                        target_row,
+                        1,
+                        new_count_item
+                    )
+
+            self._manual_prepared = True
+
+        finally:
+            self.items_table.blockSignals(previous_state)
+
+        self.refresh_distribution_preview()
+
+    def update_temporary_instance_numbers(self):
+
+        for row in range(self.items_table.rowCount()):
+
+            product_item = self.items_table.item(row, 0)
+
+            if product_item is None:
+                continue
+
+            product_name = product_item.data(1002)
+
+            if product_name is None:
+                continue
+
+            product_item.setText(
+                f"Врем. № {row + 1} — {product_name}"
+            )
+
+    def update_manual_edit_flags(self):
+
+        prepared = (
+            not self.read_only
+            and self.is_manual_distribution()
+            and self.is_manual_distribution_prepared()
+        )
+
+        self.items_table.setEditTriggers(
+            (
+                QTableWidget.EditTrigger.DoubleClicked
+                | QTableWidget.EditTrigger.EditKeyPressed
+            )
+            if prepared
+            else QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        manual_columns = set()
+
+        if prepared:
+
+            if self.price_distribution_combo.currentData() == MANUAL:
+                manual_columns.add(2)
+
+            if self.shipping_distribution_combo.currentData() == MANUAL:
+                manual_columns.add(3)
+
+        for row in range(self.items_table.rowCount()):
+
+            for column in range(
+                self.items_table.columnCount()
+            ):
+
+                cell = self.items_table.item(row, column)
+
+                if cell is None:
+                    continue
+
+                flags = cell.flags()
+
+                if column in manual_columns:
+
+                    flags |= Qt.ItemFlag.ItemIsEditable
+
+                else:
+
+                    flags &= ~Qt.ItemFlag.ItemIsEditable
+
+                cell.setFlags(flags)
+
+    def on_manual_amount_changed(self, item):
+
+        if (
+            self.read_only
+            or getattr(self, "_loading_purchase", False)
+            or not self.is_manual_distribution_prepared()
+        ):
+            return
+
+        column = item.column()
+
+        if column == 2:
+
+            if self.price_distribution_combo.currentData() != MANUAL:
+                return
+
+        elif column == 3:
+
+            if self.shipping_distribution_combo.currentData() != MANUAL:
+                return
+
+        else:
+            return
+
+        text = item.text().replace(",", "").strip()
+
+        if text:
+
+            if (
+                not text.isdecimal()
+                or int(text) > 100_000_000
+            ):
+
+                self.refresh_distribution_preview()
+
+                QMessageBox.warning(
+                    self,
+                    "Некорректная сумма",
+                    "Введите целое неотрицательное число "
+                    "не более 100 000 000."
+                )
+
+                return
+
+        previous_state = self.items_table.blockSignals(True)
+
+        try:
+            item.setData(1003, text)
+
+        finally:
+            self.items_table.blockSignals(previous_state)
+
+        self.refresh_distribution_preview()
+
+    def get_manual_distribution_values(self):
+
+        manual_prices = {}
+        manual_shipping = {}
+
+        offset = 0
+
+        for row in range(self.items_table.rowCount()):
+
+            product_item = self.items_table.item(row, 0)
+            count_item = self.items_table.item(row, 1)
+
+            if product_item is None or count_item is None:
+                continue
+
+            instance_id = product_item.data(
+                Qt.UserRole + 1
+            )
+
+            count = (
+                1 if instance_id is not None
+                else int(count_item.text())
+            )
+
+            if count == 1:
+
+                for column, amounts in (
+                    (2, manual_prices),
+                    (3, manual_shipping),
+                ):
+
+                    cell = self.items_table.item(
+                        row,
+                        column
+                    )
+
+                    if cell is None:
+                        continue
+
+                    value = cell.data(1003)
+
+                    if value is not None:
+                        amounts[offset] = (
+                            None if value == ""
+                            else int(value)
+                        )
+
+            offset += count
+
+        return {
+            "manual_prices": manual_prices,
+            "manual_shipping": manual_shipping,
+        }
+
+    def get_distribution_row_order(self):
+
+        row_order = []
+
+        for row in range(
+            self.items_table.rowCount()
+        ):
+            product_item = self.items_table.item(row, 0)
+            count_item = self.items_table.item(row, 1)
+
+            if product_item is None or count_item is None:
+                continue
+
+            instance_id = product_item.data(
+                Qt.UserRole + 1
+            )
+
+            if instance_id is not None:
+                row_order.append(
+                    (None, instance_id)
+                )
+                continue
+
+            product_id = product_item.data(1000)
+
+            count = int(count_item.text())
+
+            for _ in range(count):
+                row_order.append(
+                    (product_id, None)
+                )
+
+        return row_order
+
     def save_purchase(self):
         self._purchase_save_success = False
+
+        if self.read_only:
+            return
+
+        if (
+            self.is_manual_distribution()
+            and not self.is_manual_distribution_prepared()
+        ):
+
+            if self.items_table.rowCount() > 0:
+                self.prepare_manual_distribution()
+
+            return
+
+        self.refresh_distribution_preview()
+
+        if not self._distribution_valid:
+            return
 
         if self.purchase_id is not None:
             self.update_existing_purchase()
@@ -1296,7 +2199,11 @@ class PurchaseCard(QWidget):
                 total_purchase_price=total_purchase_price,
                 total_shipping=total_shipping,
                 purchase_date=purchase_date,
-                existing_instance_ids=existing_instance_ids
+                existing_instance_ids=existing_instance_ids,
+                price_method=self.price_distribution_combo.currentData(),
+                shipping_method=self.shipping_distribution_combo.currentData(),
+                row_order=self.get_distribution_row_order(),
+                **self.get_manual_distribution_values()
             )
 
         except Exception as error:
@@ -1413,6 +2320,10 @@ class PurchaseCard(QWidget):
                 purchase_date=self.purchase_date.date().toString("yyyy-MM-dd"),
                 items=items,
                 existing_instance_ids=existing_instance_ids,
+                price_method=self.price_distribution_combo.currentData(),
+                shipping_method=self.shipping_distribution_combo.currentData(),
+                row_order=self.get_distribution_row_order(),
+                **self.get_manual_distribution_values()
             )
         except Exception as error:
             QMessageBox.critical(
@@ -1422,16 +2333,29 @@ class PurchaseCard(QWidget):
             )
             return
 
+        if (
+            self.price_distribution_combo.currentData() == KEEP
+            and
+            self.shipping_distribution_combo.currentData() == KEEP
+        ):
+            message = "Изменения закупки сохранены."
+        else:
+            message = (
+                "Закупка обновлена. "
+                "Себестоимость и прибыль пересчитаны."
+            )
+
         QMessageBox.information(
             self,
             "Готово",
-            "Закупка обновлена. Себестоимость и прибыль пересчитаны."
+            message
         )
 
         self.load_purchase(self.purchase_id)
         self.read_only = True
         self.set_read_only_mode()
         self._purchase_save_success = True
+
     def save_purchase_and_close(self):
         self.save_purchase()
 
@@ -1463,6 +2387,7 @@ class PurchaseCard(QWidget):
             "Закрытие закупки",
             "Не удалось найти вкладку закупки для закрытия."
         )
+
     def show_product_list_context_menu(self, position):
         item = self.product_list.itemAt(position)
 
