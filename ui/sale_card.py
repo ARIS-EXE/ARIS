@@ -1,8 +1,15 @@
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QPixmap
+from app_paths import IMAGE_DIR
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
+    QHeaderView,
+    QSizePolicy,
+    QListWidget,
+    QListWidgetItem,
     QLabel,
     QLineEdit,
     QDateEdit,
@@ -21,7 +28,22 @@ from ui.context_menus import (
     add_open_product_action,
     add_open_instance_action,
     add_open_purchase_action,
+    add_returned_instance_sell_action,
+    add_write_off_action,
+    return_instance_with_dialog,
 )
+
+class AmountSpinBox(QSpinBox):
+
+    def keyPressEvent(self, event):
+        if (
+            event.text().isdecimal()
+            and self.value() == 0
+            and self.lineEdit().text().strip() == "0"
+        ):
+            self.selectAll()
+
+        super().keyPressEvent(event)
 
 class SaleCard(QWidget):
 
@@ -36,72 +58,6 @@ class SaleCard(QWidget):
         self.existing_item_values = {}
         self.pending_deleted_sale_item_ids = set()
         layout = QVBoxLayout()
-
-        title = QLabel("Продажа")
-        layout.addWidget(title)
-
-        # Номер продажи
-        number_layout = QHBoxLayout()
-
-        number_layout.addWidget(
-            QLabel("Номер продажи:")
-        )
-
-        self.number = QLabel("Новая")
-
-        number_layout.addWidget(
-            self.number
-        )
-
-        layout.addLayout(
-            number_layout
-        )
-
-        # Дата
-        date_layout = QHBoxLayout()
-
-        date_layout.addWidget(
-            QLabel("Дата продажи:")
-        )
-
-        self.sale_date = QDateEdit()
-        self.sale_date.setDate(
-            QDate.currentDate()
-        )
-        self.sale_date.setCalendarPopup(
-            True
-        )
-
-        date_layout.addWidget(
-            self.sale_date
-        )
-
-        layout.addLayout(
-            date_layout
-        )
-
-        # Комментарий
-        comment_layout = QHBoxLayout()
-
-        comment_layout.addWidget(
-            QLabel("Комментарий:")
-        )
-
-        self.comment = QLineEdit()
-
-        comment_layout.addWidget(
-            self.comment
-        )
-
-        layout.addLayout(
-            comment_layout
-        )
-
-        self.items_layout = QVBoxLayout()
-
-        layout.addLayout(
-            self.items_layout
-        )
 
         # Таблица экземпляров
         self.items_table = QTableWidget()
@@ -139,86 +95,277 @@ class SaleCard(QWidget):
             "Прибыль"
         ])
 
-        layout.addWidget(
-            self.items_table
+        header = self.items_table.horizontalHeader()
+        for column in range(self.items_table.columnCount()):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents
+            )
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.items_table.setHorizontalScrollMode(
+            QTableWidget.ScrollMode.ScrollPerPixel
         )
+        layout.addWidget(self.items_table, 1)
 
-        # Итоги
-        self.total_label = QLabel(
-            "Итого: продажа 0 | доставка 0 | "
-            "упаковка 0 | комиссия 0 | прибыль 0 "
+        # Итоги под соответствующими столбцами, как в закупке.
+        self.totals_widget = QWidget()
+        self.totals_widget.setFixedHeight(self.fontMetrics().height() + 14)
+        self.totals_viewport = QWidget(self.totals_widget)
+        self.total_labels = []
+        for column in range(self.items_table.columnCount()):
+            label = QLabel("", self.totals_viewport)
+            label.setStyleSheet("font-weight: bold;")
+            label.setContentsMargins(4, 0, 4, 0)
+            label.setAlignment(
+                (Qt.AlignmentFlag.AlignLeft if column < 5
+                 else Qt.AlignmentFlag.AlignRight)
+                | Qt.AlignmentFlag.AlignVCenter
+            )
+            self.total_labels.append(label)
+        layout.addWidget(self.totals_widget)
+        header.sectionResized.connect(self.sync_totals_columns)
+        header.geometriesChanged.connect(self.sync_totals_columns)
+        self.items_table.horizontalScrollBar().valueChanged.connect(
+            self.sync_totals_columns
         )
+        self.items_table.viewport().installEventFilter(self)
 
-        layout.addWidget(
-            self.total_label
+        # Нижняя рабочая область: поиск, управление, фото (4:3:2).
+        main_area = QHBoxLayout()
+        main_area.setSpacing(12)
+        left_area = QVBoxLayout()
+        self.instance_search = QLineEdit()
+        self.instance_search.setPlaceholderText(
+            "Штрихкод, артикул, название, № экземпляра..."
         )
-
-        # Кнопки
-        self.add_item_button = QPushButton(
-            "+ Добавить экземпляр"
+        self.instance_list = QListWidget()
+        self.instance_list.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
         )
+        left_area.addWidget(self.instance_search)
+        left_area.addWidget(self.instance_list, 1)
+        main_area.addLayout(left_area, 4)
 
+        controls_layout = QGridLayout()
+        controls_layout.setHorizontalSpacing(8)
+        controls_layout.setVerticalSpacing(5)
+        controls_layout.setColumnStretch(0, 1)
+        controls_layout.setColumnStretch(1, 1)
+        self.number = QLabel("Новая")
+        controls_layout.addWidget(QLabel("Номер продажи:"), 0, 0)
+        controls_layout.addWidget(self.number, 0, 1)
+        self.sale_date = QDateEdit()
+        self.sale_date.setDate(QDate.currentDate())
+        self.sale_date.setCalendarPopup(True)
+        controls_layout.addWidget(QLabel("Дата продажи:"), 1, 0)
+        controls_layout.addWidget(self.sale_date, 1, 1)
+        controls_layout.addWidget(QLabel("Комментарий:"), 2, 0, 1, 2)
+        self.comment = QLineEdit()
+        controls_layout.addWidget(self.comment, 3, 0, 1, 2)
+        self.add_item_button = QPushButton("Добавить экземпляр")
+        controls_layout.setRowStretch(4, 1)
+
+        controls_layout.addWidget(
+            self.add_item_button, 5, 0, 1, 2
+        )
         self.complete_button = QPushButton(
-            "Завершить продажу"
+            "Сохранить изменения" if self.edit_mode else "Завершить продажу"
         )
-
-        if self.edit_mode:
-            self.complete_button.setText(
-                "Сохранить изменения"
-            )
-
         self.complete_close_button = QPushButton(
-            "Завершить и закрыть"
+            "Сохранить и закрыть" if self.edit_mode else "Завершить и закрыть"
         )
+        controls_layout.addWidget(self.complete_button, 6, 0)
+        controls_layout.addWidget(self.complete_close_button, 6, 1)
+        main_area.addLayout(controls_layout, 3)
 
-        if self.edit_mode:
-            self.complete_close_button.setText(
-                "Сохранить и закрыть"
-            )
-
-        buttons_layout = QHBoxLayout()
-
-        buttons_layout.addWidget(
-            self.add_item_button
+        self.product_image = QLabel("Фото товара")
+        self.product_image_pixmap = QPixmap()
+        self.product_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.product_image.setMinimumWidth(200)
+        self.product_image.setMinimumHeight(255)
+        self.product_image.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
         )
+        main_area.addWidget(self.product_image, 2)
+        layout.addLayout(main_area, 0)
 
-        buttons_layout.addWidget(
-            self.complete_button
+        self.complete_button.clicked.connect(self.on_complete_button_clicked)
+        self.complete_close_button.clicked.connect(self.on_complete_and_close)
+        self.add_item_button.clicked.connect(self.add_item)
+        self.instance_search.textChanged.connect(self.refresh_available_instances)
+        self.instance_list.itemDoubleClicked.connect(self.add_item)
+        self.instance_list.currentItemChanged.connect(self.update_search_image)
+        self.instance_list.itemClicked.connect(self.update_search_image)
+        self.instance_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.instance_list.customContextMenuRequested.connect(
+            self.show_search_context_menu
         )
+        self.items_table.currentCellChanged.connect(self.update_table_product_image)
+        self.items_table.cellClicked.connect(self.update_table_product_image)
+        self.setLayout(layout)
 
-        buttons_layout.addWidget(
-            self.complete_close_button
-        )
-
-        layout.addLayout(
-            buttons_layout
-        )
-
-        self.complete_button.clicked.connect(
-            self.on_complete_button_clicked
-        )
-
-        self.complete_close_button.clicked.connect(
-            self.on_complete_and_close
-        )
-
-        self.add_item_button.clicked.connect(
-            self.add_item
-        )
-
-        self.setLayout(
-            layout
-        )
-
-        # Если открываем существующую продажу —
-        # загружаем её данные.
         if self.sale_id is not None:
             self.load_sale()
         else:
-            self.add_item_button.setEnabled(
-                True
+            self.update_totals()
+            self.refresh_available_instances()
+        self.sync_totals_columns()
+
+    def sync_totals_columns(self, *_):
+        viewport = self.items_table.viewport().geometry()
+        height = self.totals_widget.height()
+        self.totals_viewport.setGeometry(
+            viewport.x(), 0, viewport.width(), height
+        )
+        header = self.items_table.horizontalHeader()
+        for column, label in enumerate(self.total_labels):
+            label.setGeometry(
+                header.sectionViewportPosition(column), 0,
+                header.sectionSize(column), height
             )
+
+    def can_add_instances(self):
+        return self.edit_mode or not self.sale_completed
+
+    def refresh_available_instances(self, *_):
+        from models.instance import search_instances
+
+        current = self.instance_list.currentItem()
+        selected_id = current.data(Qt.UserRole) if current else None
+        self.instance_list.clear()
+        if not self.can_add_instances():
+            return
+
+        # Пока поисковый запрос пустой — ничего не загружаем.
+        words = self.instance_search.text().casefold().split()
+
+        if not words:
+            return
+        for result in search_instances(""):
+            instance_id, product_id, number, maker, article, name, barcode = result[:7]
+            if instance_id in self.selected_instance_ids:
+                continue
+            fields = [str(v or "").casefold() for v in
+                      (number, maker, article, name, barcode)]
+            # Номер можно вводить и с символом №.
+            fields.append(f"№{number}".casefold())
+            if not all(any(word in field for field in fields) for word in words):
+                continue
+            text = " | ".join(str(v) for v in
+                              (f"№{number}", maker, article, name) if v)
+            if barcode:
+                text += f" | ШК: {barcode}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.UserRole, instance_id)
+            item.setData(Qt.UserRole + 1, product_id)
+            self.instance_list.addItem(item)
+            if instance_id == selected_id:
+                self.instance_list.setCurrentItem(item)
+
+        if selected_id is not None and self.instance_list.currentItem() is None:
+            row = self.items_table.currentRow()
+            if row >= 0:
+                self.update_table_product_image(row, 0)
+            else:
+                self.product_image_pixmap = QPixmap()
+                self.product_image.clear()
+                self.product_image.setText("Фото товара")
+
+    def add_item(self, *_):
+        if not self.can_add_instances():
+            return
+        item = self.instance_list.currentItem()
+        if item is None:
+            QMessageBox.warning(self, "Продажа", "Выберите экземпляр.")
+            return
+        self.add_instance_by_id(item.data(Qt.UserRole))
+
+    def update_search_image(self, current, previous=None):
+        if current is not None:
+            self.show_instance_image(current.data(Qt.UserRole))
+
+    def update_table_product_image(self, row, column, *args):
+        if row < 0:
+            return
+        item = self.items_table.item(row, 0)
+        if item is not None:
+            self.show_instance_image(item.data(Qt.UserRole))
+
+    def show_instance_image(self, instance_id):
+        connection = get_connection()
+        try:
+            result = connection.execute(
+                """
+                SELECT p.image_path
+                FROM instances i
+                JOIN products p ON p.id = i.product_id
+                WHERE i.id = ?
+                """,
+                (instance_id,)
+            ).fetchone()
+        finally:
+            connection.close()
+        self.show_product_image(result[0] if result else None)
+
+    def show_product_image(self, image_filename):
+        self.product_image_pixmap = (
+            QPixmap(str(IMAGE_DIR / image_filename))
+            if image_filename else QPixmap()
+        )
+        if self.product_image_pixmap.isNull():
+            self.product_image.clear()
+            self.product_image.setText("Фото отсутствует")
+        else:
+            self.update_product_image_size()
+
+    def update_product_image_size(self):
+        if not self.product_image_pixmap.isNull():
+            self.product_image.setPixmap(self.product_image_pixmap.scaled(
+                self.product_image.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation
+            ))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "product_image_pixmap"):
+            self.update_product_image_size()
+
+    def refresh_after_write_off(self):
+        self.refresh_available_instances()
+        if self.main_window is not None:
+            self.main_window.refresh_inventory()
+            self.main_window.dashboard.refresh()
+
+    def add_available_write_off_action(self, menu, instance_id):
+        from models.instance import get_instance_for_sale
+        if get_instance_for_sale(instance_id) is None:
+            return
+        add_write_off_action(
+            menu=menu,
+            parent=self,
+            instance_id=instance_id,
+            status="in_stock",
+            on_success=self.refresh_after_write_off
+        )
+
+    def show_search_context_menu(self, position):
+        item = self.instance_list.itemAt(position)
+        if item is None or self.main_window is None:
+            return
+        instance_id = item.data(Qt.UserRole)
+        menu = QMenu(self)
+        add_open_product_action(menu, self.main_window, item.data(Qt.UserRole + 1))
+        add_open_instance_action(menu, self.main_window, instance_id)
+        add_open_purchase_action(menu, self.main_window, instance_id)
+        self.add_available_write_off_action(menu, instance_id)
+        menu.exec(self.instance_list.viewport().mapToGlobal(position))
+
     def eventFilter(self, obj, event):
+        if (
+            obj is self.items_table.viewport()
+            and event.type() == event.Type.Resize
+        ):
+            self.sync_totals_columns()
         if (
             obj is self.items_table
             and event.type() == event.Type.KeyPress
@@ -248,6 +395,7 @@ class SaleCard(QWidget):
             return True
 
         return super().eventFilter(obj, event)
+
     def load_sale(self):
         from models.sale import (
             get_sale,
@@ -286,6 +434,15 @@ class SaleCard(QWidget):
         self.comment.setText(
             sale[4] or ""
         )
+
+        # Очищаем ранее загруженные позиции.
+        self.items_table.setRowCount(0)
+        self.existing_item_values.clear()
+        self.selected_instance_ids.clear()
+        self.pending_deleted_sale_item_ids.clear()
+        self.product_image_pixmap = QPixmap()
+        self.product_image.clear()
+        self.product_image.setText("Фото товара")
 
         # Загружаем позиции
         items = get_sale_items(
@@ -338,6 +495,9 @@ class SaleCard(QWidget):
                 True
             )
 
+        self.instance_search.setEnabled(self.can_add_instances())
+        self.instance_list.setEnabled(self.can_add_instances())
+        self.refresh_available_instances()
         self.update_totals()
 
     def add_existing_item(
@@ -382,8 +542,11 @@ class SaleCard(QWidget):
             "buyer_shipping": buyer_shipping or 0,
             "packaging": packaging or 0,
             "commission": commission or 0,
-            "profit": profit or 0
+            "profit": profit or 0,
+            "active": bool(active)
         }
+
+        self.selected_instance_ids.add(instance_id)
 
         # № экземпляра
         number_item = QTableWidgetItem(
@@ -451,13 +614,13 @@ class SaleCard(QWidget):
         )
 
         # Цена продажи
-        sale_price_widget = QSpinBox()
+        sale_price_widget = AmountSpinBox()
 
         sale_price_widget.setRange(
             0,
             999999999
         )
-        sale_price_widget.setSpecialValueText(" ")
+        sale_price_widget.setAlignment(Qt.AlignmentFlag.AlignRight)
         sale_price_widget.setValue(
             sale_price or 0
         )
@@ -474,13 +637,13 @@ class SaleCard(QWidget):
         )
 
         # Доставка покупателя
-        buyer_shipping_widget = QSpinBox()
+        buyer_shipping_widget = AmountSpinBox()
 
         buyer_shipping_widget.setRange(
             0,
             999999999
         )
-        buyer_shipping_widget.setSpecialValueText(" ")
+        buyer_shipping_widget.setAlignment(Qt.AlignmentFlag.AlignRight)
         buyer_shipping_widget.setValue(
             buyer_shipping or 0
         )
@@ -496,13 +659,13 @@ class SaleCard(QWidget):
         )
 
         # Упаковка
-        packaging_widget = QSpinBox()
+        packaging_widget = AmountSpinBox()
 
         packaging_widget.setRange(
             0,
             999999999
         )
-        packaging_widget.setSpecialValueText(" ")
+        packaging_widget.setAlignment(Qt.AlignmentFlag.AlignRight)
         packaging_widget.setValue(
             packaging or 0
         )
@@ -518,13 +681,13 @@ class SaleCard(QWidget):
         )
 
         # Комиссия
-        commission_widget = QSpinBox()
+        commission_widget = AmountSpinBox()
 
         commission_widget.setRange(
             0,
             999999999
         )
-        commission_widget.setSpecialValueText(" ")
+        commission_widget.setAlignment(Qt.AlignmentFlag.AlignRight)
         commission_widget.setValue(
             commission or 0
         )
@@ -542,44 +705,55 @@ class SaleCard(QWidget):
         # Обновление прибыли
         sale_price_widget.valueChanged.connect(
             lambda value,
-            current_row=row:
+            current_item=number_item:
             self.update_existing_item_profit(
-                current_row
+                self.items_table.row(current_item)
             )
         )
 
         buyer_shipping_widget.valueChanged.connect(
             lambda value,
-            current_row=row:
+            current_item=number_item:
             self.update_existing_item_profit(
-                current_row
+                self.items_table.row(current_item)
             )
         )
 
         packaging_widget.valueChanged.connect(
             lambda value,
-            current_row=row:
+            current_item=number_item:
             self.update_existing_item_profit(
-                current_row
+                self.items_table.row(current_item)
             )
         )
 
         commission_widget.valueChanged.connect(
             lambda value,
-            current_row=row:
+            current_item=number_item:
             self.update_existing_item_profit(
-                current_row
+                self.items_table.row(current_item)
             )
         )
 
         # Прибыль
-        self.items_table.setItem(
-            row,
-            11,
-            QTableWidgetItem(
-                str(profit or 0)
+        if self.edit_mode and active:
+            self.update_profit(
+                row,
+                sale_price_widget,
+                buyer_shipping_widget,
+                packaging_widget,
+                commission_widget,
+                purchase_price or 0,
+                purchase_shipping or 0
             )
-        )
+        else:
+            self.items_table.setItem(
+                row,
+                11,
+                QTableWidgetItem(
+                    str(profit or 0)
+                )
+            )
 
         if not active:
             for column in range(
@@ -615,62 +789,11 @@ class SaleCard(QWidget):
             True
         )
 
-    def add_item(self):
-        from PySide6.QtWidgets import (
-            QDialog,
-            QVBoxLayout,
-            QLineEdit,
-            QPushButton
-        )
-
-        dialog = QDialog(self)
-
-        layout = QVBoxLayout()
-
-        search_input = QLineEdit()
-
-        search_input.setPlaceholderText(
-            "Штрихкод, артикул, название, № экземпляра..."
-        )
-
-        layout.addWidget(
-            search_input
-        )
-
-        search_button = QPushButton(
-            "Поиск"
-        )
-
-        layout.addWidget(
-            search_button
-        )
-
-        results_layout = QVBoxLayout()
-
-        layout.addLayout(
-            results_layout
-        )
-
-        search_button.clicked.connect(
-            lambda: self.search_instances(
-                search_input.text(),
-                dialog,
-                results_layout
-            )
-        )
-
-        dialog.setLayout(
-            layout
-        )
-
-        dialog.setWindowTitle(
-            "Добавить экземпляр"
-        )
-
-        dialog.exec()
-
     def add_instance_by_id(self, instance_id):
         from models.instance import get_instance_for_sale
+
+        if not self.can_add_instances() or instance_id in self.selected_instance_ids:
+            return False
 
         result = get_instance_for_sale(instance_id)
 
@@ -680,6 +803,7 @@ class SaleCard(QWidget):
                 "Экземпляр недоступен",
                 "Экземпляр не найден или уже выбыл со склада."
             )
+            self.refresh_available_instances()
             return False
 
         self.select_instance(
@@ -699,77 +823,12 @@ class SaleCard(QWidget):
             result[14]
         )
 
+        self.refresh_available_instances()
+        self.items_table.selectRow(self.items_table.rowCount() - 1)
+        self.show_instance_image(instance_id)
         return True
 
-    def search_instances(
-        self,
-        search_text,
-        dialog,
-        results_layout
-    ):
-        while results_layout.count():
-            item = results_layout.takeAt(0)
-            widget = item.widget()
-
-            if widget is not None:
-                widget.deleteLater()
-
-        from models.instance import search_instances
-
-        results = search_instances(
-            search_text.strip()
-        )
-
-        for result in results:
-            button = QPushButton(
-                f"№{result[2]} | "
-                f"{result[3] or ''} | "
-                f"{result[4] or ''} | "
-                f"{result[5]}"
-            )
-
-            button.clicked.connect(
-                lambda checked=False,
-                instance_id=result[0],
-                product_id=result[1],
-                internal_number=result[2],
-                manufacturer=result[3],
-                part_number=result[4],
-                product_name=result[5],
-                barcode=result[6],
-                purchase_price=result[8],
-                purchase_shipping=result[9],
-                default_buyer_shipping=result[10],
-                default_packaging=result[11],
-                default_delivery_option_id=result[12],
-                default_commission_type=result[13],
-                default_commission_value=result[14]:
-                self.select_instance(
-                    instance_id,
-                    product_id,
-                    internal_number,
-                    manufacturer,
-                    part_number,
-                    product_name,
-                    barcode,
-                    purchase_price,
-                    purchase_shipping,
-                    default_buyer_shipping,
-                    default_packaging,
-                    default_delivery_option_id,
-                    default_commission_type,
-                    default_commission_value,
-                    dialog
-                )
-            )
-
-            results_layout.addWidget(button)
     def show_item_context_menu(self, position):
-        item = self.items_table.itemAt(position)
-
-        if item is None:
-            return
-
         row = self.items_table.rowAt(position.y())
 
         if row < 0:
@@ -814,12 +873,42 @@ class SaleCard(QWidget):
                     instance_id
                 )
         delete_action = None
+        return_action = None
+
+        is_returned = (
+            values is not None
+            and not values["active"]
+        )
 
         if (
-            self.edit_mode
-            or (
-                self.sale_id is None
-                and not self.sale_completed
+            self.sale_id is not None
+            and values is not None
+            and instance_id is not None
+            and self.main_window is not None
+        ):
+            menu.addSeparator()
+
+            if is_returned:
+                add_returned_instance_sell_action(
+                    menu,
+                    self.main_window,
+                    instance_id
+                )
+                self.add_available_write_off_action(menu, instance_id)
+
+            elif not self.edit_mode:
+                return_action = menu.addAction(
+                    "Сделать возврат"
+                )
+
+        if (
+            not is_returned
+            and (
+                self.edit_mode
+                or (
+                    self.sale_id is None
+                    and not self.sale_completed
+                )
             )
         ):
             if not menu.isEmpty():
@@ -837,14 +926,52 @@ class SaleCard(QWidget):
                 position
             )
         )
-
+        if (
+            return_action is not None
+            and action == return_action
+        ):
+            return_instance_with_dialog(
+                self,
+                self.sale_id,
+                instance_id
+            )
+            return
         if delete_action is not None and action == delete_action:
             self.items_table.selectRow(row)
 
-            if self.sale_id is not None:
+            if values is not None:
                 self.remove_existing_item()
             else:
                 self.remove_selected_item()
+
+    def confirm_remove_item(self):
+        message = QMessageBox(self)
+
+        message.setIcon(QMessageBox.Icon.Question)
+        message.setWindowTitle("Удаление")
+        message.setText("Удалить экземпляр из продажи?")
+
+        message.setStandardButtons(
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No
+        )
+
+        message.button(
+            QMessageBox.StandardButton.Yes
+        ).setText("Да")
+
+        message.button(
+            QMessageBox.StandardButton.No
+        ).setText("Нет")
+
+        message.setDefaultButton(
+            QMessageBox.StandardButton.No
+        )
+
+        return (
+            message.exec()
+            == QMessageBox.StandardButton.Yes
+        )
 
     def remove_selected_item(self):
         row = self.items_table.currentRow()
@@ -852,31 +979,11 @@ class SaleCard(QWidget):
         if row < 0:
             return
 
-        instance_id = self.items_table.item(
-            row,
-            0
-        ).data(
-            Qt.UserRole
-        )
-
-        self.selected_instance_ids.discard(
-            instance_id
-        )
-
-        answer = QMessageBox.question(
-            self,
-            "Удаление",
-            "Удалить экземпляр из продажи?"
-        )
-
-        if answer != QMessageBox.Yes:
+        if not self.confirm_remove_item():
             return
 
-        self.items_table.removeRow(
-            row
-        )
+        self.remove_table_row(row)
 
-        self.update_totals()
     def remove_existing_item(self):
         row = self.items_table.currentRow()
 
@@ -887,16 +994,10 @@ class SaleCard(QWidget):
             row
         )
 
-        if values is None:
+        if values is None or not values["active"]:
             return
 
-        answer = QMessageBox.question(
-            self,
-            "Удаление",
-            "Удалить экземпляр из продажи?"
-        )
-
-        if answer != QMessageBox.Yes:
+        if not self.confirm_remove_item():
             return
 
         sale_item_id = values["sale_item_id"]
@@ -905,27 +1006,19 @@ class SaleCard(QWidget):
             sale_item_id
         )
 
-        self.items_table.removeRow(
-            row
-        )
+        self.remove_table_row(row)
 
-        # Перестраиваем соответствие строк и позиций продажи.
-        new_values = {}
-
-        for old_row, old_values in self.existing_item_values.items():
-            if old_row == row:
-                continue
-
-            if old_row > row:
-                new_row = old_row - 1
-            else:
-                new_row = old_row
-
-            new_values[new_row] = old_values
-
-        self.existing_item_values = new_values
-
+    def remove_table_row(self, row):
+        instance_id = self.items_table.item(row, 0).data(Qt.UserRole)
+        self.items_table.removeRow(row)
+        self.selected_instance_ids.discard(instance_id)
+        self.existing_item_values = {
+            old_row - (old_row > row): values
+            for old_row, values in self.existing_item_values.items()
+            if old_row != row
+        }
         self.update_totals()
+        self.refresh_available_instances()
 
     def select_instance(
         self,
@@ -942,8 +1035,7 @@ class SaleCard(QWidget):
         default_packaging,
         default_delivery_option_id,
         default_commission_type,
-        default_commission_value,
-        dialog=None
+        default_commission_value
     ):
         if hasattr(
             self,
@@ -1077,13 +1169,13 @@ class SaleCard(QWidget):
             )
         )
 
-        sale_price = QSpinBox()
+        sale_price = AmountSpinBox()
 
         sale_price.setRange(
             0,
             999999999
         )
-        sale_price.setSpecialValueText(" ")
+        sale_price.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.items_table.setCellWidget(
             row,
             7,
@@ -1119,13 +1211,13 @@ class SaleCard(QWidget):
 
         if delivery_packaging is None:
             delivery_packaging = default_packaging
-        buyer_shipping = QSpinBox()
+        buyer_shipping = AmountSpinBox()
 
         buyer_shipping.setRange(
             0,
             999999999
         )
-        buyer_shipping.setSpecialValueText(" ")
+        buyer_shipping.setAlignment(Qt.AlignmentFlag.AlignRight)
         buyer_shipping.setValue(
             delivery_shipping or 0
         )
@@ -1136,13 +1228,13 @@ class SaleCard(QWidget):
             buyer_shipping
         )
 
-        packaging = QSpinBox()
+        packaging = AmountSpinBox()
 
         packaging.setRange(
             0,
             999999999
         )
-        packaging.setSpecialValueText(" ")
+        packaging.setAlignment(Qt.AlignmentFlag.AlignRight)
         packaging.setValue(
             delivery_packaging or 0
         )
@@ -1153,7 +1245,7 @@ class SaleCard(QWidget):
             packaging
         )
 
-        commission = QSpinBox()
+        commission = AmountSpinBox()
 
         commission.setProperty(
             "manual",
@@ -1164,7 +1256,7 @@ class SaleCard(QWidget):
             0,
             999999999
         )
-        commission.setSpecialValueText(" ")
+        commission.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.items_table.setCellWidget(
             row,
             10,
@@ -1251,8 +1343,6 @@ class SaleCard(QWidget):
 
         sale_price.valueChanged.connect(update_commission)
 
-        sale_price.valueChanged.connect(update_commission)
-
         commission.editingFinished.connect(
             lambda: commission.setProperty(
                 "manual",
@@ -1260,10 +1350,12 @@ class SaleCard(QWidget):
             )
         )
 
+        number_item = self.items_table.item(row, 0)
+
         sale_price.valueChanged.connect(
             lambda: (
                 self.update_profit(
-                    row,
+                    self.items_table.row(number_item),
                     sale_price,
                     buyer_shipping,
                     packaging,
@@ -1278,7 +1370,7 @@ class SaleCard(QWidget):
         buyer_shipping.valueChanged.connect(
             lambda: (
                 self.update_profit(
-                    row,
+                    self.items_table.row(number_item),
                     sale_price,
                     buyer_shipping,
                     packaging,
@@ -1293,7 +1385,7 @@ class SaleCard(QWidget):
         packaging.valueChanged.connect(
             lambda: (
                 self.update_profit(
-                    row,
+                    self.items_table.row(number_item),
                     sale_price,
                     buyer_shipping,
                     packaging,
@@ -1308,7 +1400,7 @@ class SaleCard(QWidget):
         commission.valueChanged.connect(
             lambda: (
                 self.update_profit(
-                    row,
+                    self.items_table.row(number_item),
                     sale_price,
                     buyer_shipping,
                     packaging,
@@ -1332,39 +1424,16 @@ class SaleCard(QWidget):
 
         self.update_totals()
 
-        if dialog is not None:
-            dialog.accept()
+    def update_existing_item_profit(self, row):
+        values = self.existing_item_values.get(row)
 
-    def update_existing_item_profit(
-        self,
-        row
-    ):
-        values = self.existing_item_values.get(
-            row
-        )
-
-        if values is None:
+        if values is None or not values["active"]:
             return
 
-        sale_price_widget = self.items_table.cellWidget(
-            row,
-            7
-        )
-
-        buyer_shipping_widget = self.items_table.cellWidget(
-            row,
-            8
-        )
-
-        packaging_widget = self.items_table.cellWidget(
-            row,
-            9
-        )
-
-        commission_widget = self.items_table.cellWidget(
-            row,
-            10
-        )
+        sale_price_widget = self.items_table.cellWidget(row, 7)
+        buyer_shipping_widget = self.items_table.cellWidget(row, 8)
+        packaging_widget = self.items_table.cellWidget(row, 9)
+        commission_widget = self.items_table.cellWidget(row, 10)
 
         if (
             sale_price_widget is None
@@ -1374,43 +1443,14 @@ class SaleCard(QWidget):
         ):
             return
 
-        current_sale_price = sale_price_widget.value()
-        current_buyer_shipping = buyer_shipping_widget.value()
-        current_packaging = packaging_widget.value()
-        current_commission = commission_widget.value()
-
-        # Прибыль корректируем относительно
-        # уже сохранённой прибыли.
-        #
-        # Доставка покупателя не входит в прибыль:
-        # она оплачивается покупателем и исключается
-        # из суммы продажи.
-        profit = (
-            values["profit"]
-            + (
-                current_sale_price
-                - values["sale_price"]
-            )
-            - (
-                current_buyer_shipping
-                - values["buyer_shipping"]
-            )
-            - (
-                current_packaging
-                - values["packaging"]
-            )
-            - (
-                current_commission
-                - values["commission"]
-            )
-        )
-
-        self.items_table.setItem(
+        self.update_profit(
             row,
-            11,
-            QTableWidgetItem(
-                str(profit)
-            )
+            sale_price_widget,
+            buyer_shipping_widget,
+            packaging_widget,
+            commission_widget,
+            self._item_number(row, 5),
+            self._item_number(row, 6)
         )
 
         self.update_totals()
@@ -1425,6 +1465,8 @@ class SaleCard(QWidget):
         purchase_price,
         purchase_shipping
     ):
+        if row < 0:
+            return
         profit = calculate_profit(
             sale_price.value(),
             buyer_shipping.value(),
@@ -1514,7 +1556,38 @@ class SaleCard(QWidget):
             == QMessageBox.StandardButton.Yes
         )
 
+    def has_financial_changes(self):
+        # Удалены ранее сохранённые позиции.
+        if self.pending_deleted_sale_item_ids:
+            return True
+
+        for row in range(self.items_table.rowCount()):
+            values = self.existing_item_values.get(row)
+
+            # Добавлен новый экземпляр.
+            if values is None:
+                return True
+
+            # Сравниваем текущие и исходные суммы.
+            for column, field in (
+                (7, "sale_price"),
+                (8, "buyer_shipping"),
+                (9, "packaging"),
+                (10, "commission"),
+            ):
+                widget = self.items_table.cellWidget(
+                    row,
+                    column
+                )
+
+                if widget.value() != values[field]:
+                    return True
+
+        return False
+
     def save_sale_changes(self):
+        self._sale_save_success = False
+
         from database.database import get_connection
 
         connection = get_connection()
@@ -1569,7 +1642,7 @@ class SaleCard(QWidget):
         finally:
             connection.close()
 
-        if total_profit < 0:
+        if total_profit < 0 and self.has_financial_changes():
             if not self.confirm_loss_sale(
                 f"После сохранения изменений общая прибыль "
                 f"составит {total_profit:.2f}.\n\n"
@@ -1642,12 +1715,7 @@ class SaleCard(QWidget):
                         continue
 
                     from models.sale import add_sale_item
-                    print(
-                        "ADD SALE ITEM:",
-                        self.sale_id,
-                        instance_id,
-                        sale_price_widget.value()
-                    )
+
                     add_sale_item(
                         self.sale_id,
                         instance_id,
@@ -1710,6 +1778,12 @@ class SaleCard(QWidget):
                 str(error)
             )
         else:
+            self.edit_mode = False
+            self.sale_completed = True
+
+            self.instance_search.clear()
+            self.load_sale()
+
             self._sale_save_success = True
 
     def complete_sale(self):
@@ -1830,8 +1904,11 @@ class SaleCard(QWidget):
                 f"Продажа №{sale_number} завершена."
             )
 
+            self.sale_id = sale_id
             self.sale_completed = True
             self._sale_save_success = True
+
+            self.load_sale()
 
             if self.main_window is not None:
                 index = self.main_window.tabs.indexOf(self)
@@ -1887,95 +1964,24 @@ class SaleCard(QWidget):
             )
 
     def update_totals(self):
-        total_sale = 0
-        total_shipping = 0
-        total_packaging = 0
-        total_commission = 0
-        total_profit = 0
-
-        if self.items_table.rowCount() == 0:
-            self.total_label.setText(
-                "Итого: продажа 0 | доставка 0 | "
-                "упаковка 0 | комиссия 0 | прибыль 0 "
-            )
-            return
-
-        for row in range(
-            self.items_table.rowCount()
-        ):
-            # Для существующей продажи значения являются
-            # обычными QTableWidgetItem.
-            sale_widget = self.items_table.cellWidget(
-                row,
-                7
-            )
-
-            shipping_widget = self.items_table.cellWidget(
-                row,
-                8
-            )
-
-            packaging_widget = self.items_table.cellWidget(
-                row,
-                9
-            )
-
-            commission_widget = self.items_table.cellWidget(
-                row,
-                10
-            )
-
-            if sale_widget is not None:
-                total_sale += sale_widget.value()
-            else:
-                total_sale += self._item_number(
-                    row,
-                    7
-                )
-
-            if shipping_widget is not None:
-                total_shipping += shipping_widget.value()
-            else:
-                total_shipping += self._item_number(
-                    row,
-                    8
-                )
-
-            if packaging_widget is not None:
-                total_packaging += packaging_widget.value()
-            else:
-                total_packaging += self._item_number(
-                    row,
-                    9
-                )
-
-            if commission_widget is not None:
-                total_commission += commission_widget.value()
-            else:
-                total_commission += self._item_number(
-                    row,
-                    10
-                )
-
-            profit_item = self.items_table.item(
-                row,
-                11
-            )
-
-            if profit_item is not None:
-                total_profit += self._item_number(
-                    row,
-                    11
-                )
-
-        self.total_label.setText(
-            f"Итого: продажа {total_sale} | "
-            f"доставка {total_shipping} | "
-            f"упаковка {total_packaging} | "
-            f"комиссия {total_commission} | "
-            f"прибыль {total_profit} "
-        )
-
+        row_count = self.items_table.rowCount()
+        self.total_labels[0].setText(f"{row_count}")
+        self.total_labels[1].setText("Итого:")
+        for column in range(5, 12):
+            total = 0
+            for row in range(row_count):
+                widget = self.items_table.cellWidget(row, column)
+                if widget is not None:
+                    total += widget.value()
+                else:
+                    item = self.items_table.item(row, column)
+                    if item is not None:
+                        item.setTextAlignment(
+                            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                        )
+                    total += self._item_number(row, column)
+            self.total_labels[column].setText(f"{total:,}")
+        self.sync_totals_columns()
 
     def _item_number(self, row, column):
         item = self.items_table.item(

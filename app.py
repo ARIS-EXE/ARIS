@@ -233,11 +233,56 @@ class MainWindow(QMainWindow):
             allow_deleted=True
         )
 
+    def activate_open_document(
+        self,
+        card_class,
+        id_attribute,
+        document_id,
+        editing_requested
+    ):
+        if document_id is None:
+            return False
+
+        for index in range(self.tabs.count()):
+            widget = self.tabs.widget(index)
+
+            if not isinstance(widget, card_class):
+                continue
+
+            if getattr(widget, id_attribute, None) != document_id:
+                continue
+
+            if isinstance(widget, SaleCard):
+                is_editing = widget.edit_mode
+            else:
+                is_editing = not widget.read_only
+
+            # Если открыт просмотр, но запрошено
+            # редактирование, заменяем вкладку.
+            if editing_requested and not is_editing:
+                self.close_tab(index)
+                widget.deleteLater()
+                return False
+
+            # Документ уже открыт.
+            self.tabs.setCurrentIndex(index)
+            return True
+
+        return False
+
     def open_sale(
         self,
         sale_id,
         edit_mode=False
     ):
+        if self.activate_open_document(
+            SaleCard,
+            "sale_id",
+            sale_id,
+            edit_mode
+        ):
+            return
+
         sale_tab = SaleCard(
             sale_id,
             edit_mode,
@@ -257,11 +302,6 @@ class MainWindow(QMainWindow):
                 sale_number = (
                     f"Продажа №{sale[1]:05d}"
                 )
-
-                if edit_mode:
-                    sale_number = (
-                        f"Редактирование продажи №{sale[1]:05d}"
-                    )
 
         tab_index = self.tabs.addTab(
             sale_tab,
@@ -315,6 +355,14 @@ class MainWindow(QMainWindow):
         )
 
     def open_purchase(self, purchase_id, read_only=False):
+        if self.activate_open_document(
+            PurchaseCard,
+            "purchase_id",
+            purchase_id,
+            not read_only
+        ):
+            return
+
         purchase_tab = PurchaseCard(
             self,
             purchase_id=purchase_id,
@@ -649,6 +697,27 @@ class MainWindow(QMainWindow):
             if isinstance(widget, Inventory):
                 widget.load_products()
                 return
+
+    def refresh_after_return(self, sale_id):
+        from ui.sales_journal import SalesJournal
+
+        for index in range(self.tabs.count()):
+            widget = self.tabs.widget(index)
+
+            if isinstance(widget, SalesJournal):
+                widget.load_sales()
+                widget.load_returns()
+
+            elif isinstance(widget, SaleCard):
+                if (
+                    widget.sale_id == sale_id
+                    and not widget.edit_mode
+                ):
+                    widget.load_sale()
+
+        self.refresh_inventory()
+        self.dashboard.refresh()
+
     def refresh_current_tab(self, index):
         widget = self.tabs.widget(index)
 
@@ -667,7 +736,8 @@ class MainWindow(QMainWindow):
 
         elif isinstance(widget, Inventory):
             widget.restore_expanded_state()
-
+        elif isinstance(widget, SaleCard):
+            widget.refresh_available_instances()
         elif hasattr(widget, "load_purchases"):
             widget.load_purchases()
 

@@ -1,5 +1,8 @@
 from database.database import get_connection
-from models.calculations import calculate_profit
+from models.calculations import (
+    calculate_profit,
+    recalculate_sale_total,
+)
 def finalize_sale(
     sale_date,
     comment,
@@ -381,6 +384,7 @@ def create_sale(
 
     finally:
         connection.close()
+
 def add_sale_item(
     sale_id,
     instance_id,
@@ -518,18 +522,7 @@ def add_sale_item(
             """,
             (instance_id,)
         )
-        connection.execute(
-            """
-            UPDATE sales
-            SET total_buyer_paid =
-                COALESCE(total_buyer_paid, 0) + ?
-            WHERE id = ?
-            """,
-            (
-                sale_price,
-                sale_id
-            )
-        )
+        recalculate_sale_total(connection, sale_id)
 
         connection.commit()
 
@@ -680,6 +673,7 @@ def return_instance(instance_id, sale_id, return_date):
 
     finally:
         connection.close()
+
 def update_sale_item(
     sale_item_id,
     sale_price,
@@ -758,34 +752,12 @@ def update_sale_item(
         if sale_row is not None:
             sale_id = sale_row[0]
 
-            cursor.execute(
-                """
-                SELECT
-                    COALESCE(SUM(sale_price), 0)
-                FROM sale_items
-                WHERE sale_id = ?
-                  AND active = 1
-                """,
-                (sale_id,)
-            )
-
-            total_sale = cursor.fetchone()[0]
-
-            cursor.execute(
-                """
-                UPDATE sales
-                SET total_buyer_paid = ?
-                WHERE id = ?
-                """,
-                (
-                    total_sale,
-                    sale_id
-                )
-            )
+            recalculate_sale_total(connection, sale_id)
         connection.commit()
 
     finally:
         connection.close()
+
 def remove_sale_item(
     sale_item_id
 ):
@@ -837,30 +809,7 @@ def remove_sale_item(
         )
 
         # Пересчитываем общую сумму продажи
-        cursor.execute(
-            """
-            SELECT
-                COALESCE(SUM(sale_price), 0)
-            FROM sale_items
-            WHERE sale_id = ?
-              AND active = 1
-            """,
-            (sale_id,)
-        )
-
-        total_sale = cursor.fetchone()[0]
-
-        cursor.execute(
-            """
-            UPDATE sales
-            SET total_buyer_paid = ?
-            WHERE id = ?
-            """,
-            (
-                total_sale,
-                sale_id
-            )
-        )
+        recalculate_sale_total(connection, sale_id)
 
         connection.commit()
 
@@ -1001,6 +950,7 @@ def get_sale_id_by_instance(instance_id):
 
     finally:
         connection.close()
+
 def get_returns():
     connection = get_connection()
 
@@ -1013,7 +963,9 @@ def get_returns():
                 products.manufacturer,
                 products.part_number,
                 products.name,
-                events.comment
+                events.comment,
+                events.instance_id,
+                events.sale_id
             FROM events
             JOIN instances
                 ON instances.id = events.instance_id

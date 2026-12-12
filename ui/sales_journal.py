@@ -15,6 +15,10 @@ from ui.context_menus import (
     add_open_instance_action,
     add_open_purchase_action,
     add_open_product_action,
+    add_open_sale_by_id_action,
+    add_returned_instance_sell_action,
+    return_instance_with_dialog,
+    add_write_off_action,
 )
 
 class SalesJournal(QWidget):
@@ -86,6 +90,13 @@ class SalesJournal(QWidget):
             "Название",
             "Причина возврата"
         ])
+        self.returns_table.setContextMenuPolicy(
+            Qt.CustomContextMenu
+        )
+
+        self.returns_table.customContextMenuRequested.connect(
+            self.show_return_context_menu
+        )
         self.returns_table.installEventFilter(self)
         right_layout.addWidget(
             returns_title
@@ -294,7 +305,17 @@ class SalesJournal(QWidget):
                 return_item[4] or "",
                 return_item[5] or ""
             ])
+            item.setData(
+                0,
+                Qt.UserRole,
+                return_item[6]
+            )
 
+            item.setData(
+                0,
+                Qt.UserRole + 1,
+                return_item[7]
+            )
             self.returns_table.addTopLevelItem(
                 item
             )
@@ -342,44 +363,27 @@ class SalesJournal(QWidget):
 
         # ПКМ по продаже
         if item.parent() is None:
-            sale_id = int(
-                item.text(6)
+            sale_id = int(item.text(6))
+            window = self.window()
+
+            add_open_sale_by_id_action(
+                menu,
+                window,
+                sale_id
             )
 
-            open_action = menu.addAction(
-                "Открыть продажу"
+            add_open_sale_by_id_action(
+                menu,
+                window,
+                sale_id,
+                edit_mode=True
             )
 
-            edit_action = menu.addAction(
-                "Редактировать продажу"
-            )
-
-            action = menu.exec(
+            menu.exec(
                 self.sales_table.viewport().mapToGlobal(
                     position
                 )
             )
-
-            window = self.window()
-
-            if action == open_action:
-                if hasattr(
-                    window,
-                    "open_sale"
-                ):
-                    window.open_sale(
-                        sale_id
-                    )
-
-            elif action == edit_action:
-                if hasattr(
-                    window,
-                    "open_sale"
-                ):
-                    window.open_sale(
-                        sale_id,
-                        edit_mode=True
-                    )
 
             return
 
@@ -412,12 +416,30 @@ class SalesJournal(QWidget):
             window,
             instance_id
         )
-        return_action = menu.addAction(
-            "Вернуть товар"
+        add_open_sale_by_id_action(
+            menu,
+            window,
+            int(item.parent().text(6))
         )
+        return_action = None
+
+        menu.addSeparator()
 
         if item.text(5) == "Возврат":
-            return_action.setEnabled(False)
+            add_returned_instance_sell_action(
+                menu,
+                window,
+                instance_id
+            )
+
+            self.add_available_write_off_action(
+                menu,
+                instance_id
+            )
+        else:
+            return_action = menu.addAction(
+                "Сделать возврат"
+            )
 
         action = menu.exec(
             self.sales_table.viewport().mapToGlobal(
@@ -425,68 +447,108 @@ class SalesJournal(QWidget):
             )
         )
 
-        if action == return_action:
+        if (
+            return_action is not None
+            and action == return_action
+        ):
             self.return_instance(item)
 
+    def add_available_write_off_action(
+        self,
+        menu,
+        instance_id
+    ):
+        from models.instance import get_instance_for_sale
+
+        if get_instance_for_sale(instance_id) is None:
+            return
+
+        add_write_off_action(
+            menu=menu,
+            parent=self,
+            instance_id=instance_id,
+            status="in_stock",
+            on_success=self.refresh_after_write_off
+        )
+
+    def refresh_after_write_off(self):
+        self.load_sales()
+        self.load_returns()
+
+        window = self.window()
+        window.refresh_inventory()
+        window.dashboard.refresh()
+
+    def show_return_context_menu(self, position):
+        item = self.returns_table.itemAt(position)
+
+        if item is None:
+            return
+
+        instance_id = item.data(0, Qt.UserRole)
+        sale_id = item.data(0, Qt.UserRole + 1)
+
+        if instance_id is None:
+            return
+
+        from models.instance import get_instance
+
+        instance = get_instance(instance_id)
+
+        if instance is None:
+            return
+
+        window = self.window()
+        menu = QMenu(self)
+
+        add_open_product_action(
+            menu,
+            window,
+            instance[2],
+            allow_deleted=True
+        )
+
+        add_open_instance_action(
+            menu,
+            window,
+            instance_id
+        )
+
+        add_open_purchase_action(
+            menu,
+            window,
+            instance_id
+        )
+
+        add_open_sale_by_id_action(
+            menu,
+            window,
+            sale_id
+        )
+
+        menu.addSeparator()
+
+        add_returned_instance_sell_action(
+            menu,
+            window,
+            instance_id
+        )
+        self.add_available_write_off_action(
+            menu,
+            instance_id
+        )
+        menu.exec(
+            self.returns_table.viewport().mapToGlobal(
+                position
+            )
+        )
+
     def return_instance(self, item):
-        from PySide6.QtWidgets import QInputDialog
+        instance_id = int(item.text(6))
+        sale_id = int(item.parent().text(6))
 
-        instance_id = int(
-            item.text(6)
-        )
-
-        answer = QMessageBox.question(
+        return_instance_with_dialog(
             self,
-            "Возврат",
-            "Вернуть этот экземпляр?"
+            sale_id,
+            instance_id
         )
-
-        if answer != QMessageBox.Yes:
-            return
-
-        comment, ok = QInputDialog.getText(
-            self,
-            "Причина возврата",
-            "Укажите причину возврата:"
-        )
-
-        if not ok:
-            return
-
-        comment = comment.strip()
-
-        if not comment:
-            QMessageBox.warning(
-                self,
-                "Причина возврата",
-                "Причина возврата обязательна."
-            )
-            return
-
-        from models.sale import return_sale_item
-
-        sale_id = int(
-            item.parent().text(6)
-        )
-
-        try:
-            return_sale_item(
-                sale_id,
-                instance_id,
-                comment
-            )
-
-            self.load_sales()
-
-            QMessageBox.information(
-                self,
-                "Возврат",
-                "Экземпляр возвращён на склад."
-            )
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Ошибка",
-                str(error)
-            )

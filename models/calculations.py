@@ -28,7 +28,6 @@ def recalculate_instance_profit(connection, instance_id):
         FROM sale_items si
         JOIN instances i ON i.id = si.instance_id
         WHERE si.instance_id = ?
-          AND si.active = 1
         """,
         (instance_id,)
     ).fetchall()
@@ -39,10 +38,23 @@ def recalculate_instance_profit(connection, instance_id):
             UPDATE sale_items
             SET profit = ?
             WHERE id = ?
-              AND active = 1
             """,
             (
                 calculate_profit(*amounts),
                 sale_item_id
             )
         )
+
+def recalculate_sale_total(connection, sale_id):
+    connection.execute(
+        """
+        UPDATE sales
+        SET total_buyer_paid = (
+            SELECT COALESCE(SUM(sale_price), 0)
+            FROM sale_items
+            WHERE sale_id = ?
+        )
+        WHERE id = ?
+        """,
+        (sale_id, sale_id)
+    )

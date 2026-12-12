@@ -16,6 +16,7 @@ from ui.context_menus import (
     add_open_instance_action,
     add_sell_instance_action,
     add_open_sale_action,
+    add_open_purchase_by_id_action,
 )
 from models.purchase import (
     get_purchases,
@@ -320,28 +321,24 @@ class PurchasesJournal(QWidget):
             if purchase_id is None:
                 return
 
-            open_purchase_action = menu.addAction(
-                "Открыть закупку"
+            add_open_purchase_by_id_action(
+                menu,
+                self.main_window,
+                purchase_id
             )
 
-            edit_purchase_action = menu.addAction(
-                "Редактировать закупку"
+            add_open_purchase_by_id_action(
+                menu,
+                self.main_window,
+                purchase_id,
+                edit_mode=True
             )
 
-            action = menu.exec(
-                self.tree.viewport().mapToGlobal(position)
-            )
-
-            if action == open_purchase_action:
-                self.main_window.open_purchase(
-                    int(purchase_id),
-                    read_only=True
+            menu.exec(
+                self.tree.viewport().mapToGlobal(
+                    position
                 )
-            elif action == edit_purchase_action:
-                self.main_window.open_purchase(
-                    int(purchase_id),
-                    read_only=False
-                )
+            )
 
             return
 
