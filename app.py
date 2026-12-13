@@ -756,7 +756,11 @@ class MainWindow(QMainWindow):
 
             self.tab_history.append(widget)
 
-initialize_database()
+from PySide6.QtWidgets import QDialog
+
+from ui.registration_dialog import RegistrationDialog
+from licensing.startup import prepare_startup
+
 
 app = QApplication(sys.argv)
 
@@ -764,6 +768,33 @@ icon_path = Path(__file__).resolve().parent / "aris.ico"
 
 if icon_path.exists():
     app.setWindowIcon(QIcon(str(icon_path)))
+
+
+def request_registration_email():
+    dialog = RegistrationDialog()
+
+    if dialog.exec() == QDialog.DialogCode.Accepted:
+        return dialog.email
+
+    return None
+
+
+try:
+    if not prepare_startup(
+        request_registration_email
+    ):
+        sys.exit(0)
+
+except Exception as error:
+    QMessageBox.critical(
+        None,
+        "Ошибка запуска ARIS",
+        "Не удалось запустить программу.\n\n"
+        f"{error}"
+    )
+
+    sys.exit(1)
+
 
 window = MainWindow()
 window.show()
