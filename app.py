@@ -88,6 +88,7 @@ from ui.purchase_card import PurchaseCard
 from ui.purchases_journal import PurchasesJournal
 from ui.trash import Trash
 from ui.dashboard import Dashboard
+from ui.account_page import AccountPage
 from backup.backup_settings_dialog import BackupSettingsDialog
 from backup.backup_manager import create_automatic_backup
 from ui.settings import SettingsDialog
@@ -157,6 +158,18 @@ class MainWindow(QMainWindow):
         )
 
         left_layout.addWidget(title)
+
+        account_button = QPushButton(
+            "Аккаунт и подписка"
+        )
+        account_button.setFixedWidth(180)
+        account_button.clicked.connect(
+            self.open_account
+        )
+
+        left_layout.addWidget(account_button)
+
+        left_layout.addStretch(1)
 
         new_product_button = QPushButton(
             "+ Новый товар"
@@ -686,6 +699,9 @@ class MainWindow(QMainWindow):
         # Закрываем вкладку
         self.tabs.removeTab(index)
 
+        if isinstance(current_widget, AccountPage):
+            current_widget.deleteLater()
+
         # Активируем последнюю вкладку из истории
         if previous_widget is not None:
             previous_index = self.tabs.indexOf(
@@ -718,6 +734,13 @@ class MainWindow(QMainWindow):
         if isinstance(widget, Inventory):
             widget.category_filter_id = category_id
             widget.load_products()
+
+    def open_account(self):
+        self.open_section(
+            "Аккаунт и подписка",
+            AccountPage
+        )
+
     def open_analytics(self):
         self.open_section(
             "Аналитика",
