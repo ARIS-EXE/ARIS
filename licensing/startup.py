@@ -14,7 +14,10 @@ from licensing.ownership import (
 )
 
 from licensing.migration import migrate_inventory_database
-from licensing.trial_manager import synchronize_trial_start
+from licensing.trial_manager import (
+    synchronize_trial_start,
+    check_trial_status,
+)
 
 
 def prepare_startup(request_email):
@@ -78,5 +81,7 @@ def prepare_startup(request_email):
         DB_PATH,
         PROFILE_DB_PATH
     )
+
+    check_trial_status(PROFILE_DB_PATH)
 
     return True
