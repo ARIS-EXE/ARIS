@@ -1,3 +1,4 @@
+from contextlib import closing
 from models.commission_formula import (
     evaluate_formula,
     FormulaError,
@@ -474,7 +475,7 @@ class SettingsDialog(QDialog):
             "Не выбрана", None
         )
 
-        with sqlite3.connect(DB_PATH) as connection:
+        with closing(sqlite3.connect(DB_PATH)) as connection, connection:
             rows = connection.execute(
                 """
                 SELECT id, name
@@ -524,7 +525,7 @@ class SettingsDialog(QDialog):
         )
 
     def load_delivery_options(self):
-        with sqlite3.connect(DB_PATH) as connection:
+        with closing(sqlite3.connect(DB_PATH)) as connection, connection:
             rows = connection.execute(
                 """
                 SELECT id, name, shipping_cost, packaging_cost
@@ -607,7 +608,7 @@ class SettingsDialog(QDialog):
             return
 
         try:
-            with sqlite3.connect(DB_PATH) as connection:
+            with closing(sqlite3.connect(DB_PATH)) as connection, connection:
                 connection.execute(
                     """
                     INSERT INTO delivery_options
@@ -657,7 +658,7 @@ class SettingsDialog(QDialog):
             return
 
         try:
-            with sqlite3.connect(DB_PATH) as connection:
+            with closing(sqlite3.connect(DB_PATH)) as connection, connection:
                 connection.execute(
                     """
                     DELETE FROM delivery_options

@@ -1,208 +1,232 @@
+import json
 import sqlite3
 import shutil
 import tempfile
 import zipfile
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
-
 
 from app_paths import (
     DB_PATH,
+    PROFILE_DB_PATH,
     IMAGE_DIR,
     DEFAULT_BACKUP_DIR,
 )
 
+from licensing.profile_manager import load_profile
+from licensing.ownership import read_database_owner
+
+
 BACKUP_DIR = DEFAULT_BACKUP_DIR
+BACKUP_FORMAT_VERSION = 2
 
 
-def create_backup():
-    """
-    Создаёт резервную копию базы данных и изображений товаров.
-    Возвращает путь к созданному ZIP-файлу.
-    """
+def _copy_database(source_path, target_path):
+    source_path = Path(source_path).resolve()
 
-    if not DB_PATH.exists():
+    if not source_path.is_file():
         raise FileNotFoundError(
-            f"Файл базы данных не найден:\n{DB_PATH}"
+            f"Файл базы данных не найден:\n{source_path}"
         )
 
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(
+        source_path.as_uri() + "?mode=ro",
+        uri=True
+    )) as source:
+        with closing(sqlite3.connect(target_path)) as target:
+            source.backup(target)
 
-    # Проверяем целостность базы
-    connection = sqlite3.connect(DB_PATH)
-
-    try:
-        result = connection.execute(
-            "PRAGMA integrity_check"
-        ).fetchone()
-
-        if not result or result[0] != "ok":
-            raise RuntimeError(
-                "Проверка целостности базы данных не пройдена."
-            )
-
-        # Создаём временную копию базы через SQLite Backup API
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_dir = Path(temp_dir)
-
-            temp_db = temp_dir / "rc_inventory.db"
-
-            backup_connection = sqlite3.connect(temp_db)
-
-            try:
-                connection.backup(backup_connection)
-            finally:
-                backup_connection.close()
-
-            timestamp = datetime.now().strftime(
-                "%Y-%m-%d_%H%M%S"
-            )
-
-            backup_path = (
-                BACKUP_DIR
-                / f"RC_Inventory_Backup_{timestamp}.zip"
-            )
-
-            temp_zip = (
-                BACKUP_DIR
-                / f".RC_Inventory_Backup_{timestamp}.tmp"
-            )
-
-            try:
-                with zipfile.ZipFile(
-                    temp_zip,
-                    "w",
-                    compression=zipfile.ZIP_DEFLATED
-                ) as archive:
-
-                    # База данных
-                    archive.write(
-                        temp_db,
-                        arcname="rc_inventory.db"
-                    )
-
-                    # Изображения товаров
-                    if IMAGE_DIR.exists():
-                        for image_file in IMAGE_DIR.iterdir():
-                            if image_file.is_file():
-                                archive.write(
-                                    image_file,
-                                    arcname=(
-                                        "product_images/"
-                                        + image_file.name
-                                    )
-                                )
-
-                temp_zip.replace(backup_path)
-
-            except Exception:
-                if temp_zip.exists():
-                    temp_zip.unlink()
-
-                raise
-
-    finally:
-        connection.close()
-
-    return backup_path
-def restore_backup(backup_path):
-    """
-    Восстанавливает базу данных и изображения из ZIP-архива.
-    Перед восстановлением создаёт backup текущего состояния.
-    """
-
-    backup_path = Path(backup_path)
-
-    if not backup_path.exists():
-        raise FileNotFoundError(
-            f"Файл резервной копии не найден:\n{backup_path}"
-        )
-
-    if backup_path.suffix.lower() != ".zip":
-        raise ValueError(
-            "Выбранный файл не является ZIP-архивом."
-        )
-
-    # Проверяем содержимое архива
-    with zipfile.ZipFile(backup_path, "r") as archive:
-        names = archive.namelist()
-
-        if "rc_inventory.db" not in names:
-            raise ValueError(
-                "В резервной копии отсутствует база данных."
-            )
-
-        # Проверяем архив на повреждение
-        bad_file = archive.testzip()
-
-        if bad_file is not None:
-            raise ValueError(
-                f"Архив повреждён: {bad_file}"
-            )
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_dir = Path(temp_dir)
-
-            archive.extractall(temp_dir)
-
-            restored_db = temp_dir / "rc_inventory.db"
-
-            # Проверяем восстановленную БД
-            test_connection = sqlite3.connect(restored_db)
-
-            try:
-                result = test_connection.execute(
-                    "PRAGMA integrity_check"
-                ).fetchone()
-
-                if not result or result[0] != "ok":
-                    raise ValueError(
-                        "База данных внутри резервной копии "
-                        "повреждена."
-                    )
-            finally:
-                test_connection.close()
-
-            # Сначала сохраняем текущее состояние
-            create_backup()
-
-            # Заменяем текущую базу
-            shutil.copy2(
-                restored_db,
-                DB_PATH
-            )
-
-            # Восстанавливаем изображения
-            restored_images = temp_dir / "product_images"
-
-            if restored_images.exists():
-                IMAGE_DIR.mkdir(
-                    parents=True,
-                    exist_ok=True
+            if target.execute(
+                "PRAGMA integrity_check"
+            ).fetchall() != [("ok",)]:
+                raise RuntimeError(
+                    f"Ошибка целостности БД: {source_path.name}"
                 )
 
-                # Удаляем текущие изображения
-                for image_file in IMAGE_DIR.iterdir():
-                    if image_file.is_file():
-                        image_file.unlink()
 
-                # Копируем изображения из backup
-                for image_file in restored_images.iterdir():
-                    if image_file.is_file():
-                        shutil.copy2(
-                            image_file,
-                            IMAGE_DIR / image_file.name
-                        )
+def create_backup(backup_dir=None):
+    folder = Path(BACKUP_DIR if backup_dir is None else backup_dir)
+    folder.mkdir(parents=True, exist_ok=True)
 
-            else:
-                # Если в backup изображений нет,
-                # очищаем текущую папку изображений.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_dir = Path(temp_dir)
+
+        temp_db = temp_dir / "rc_inventory.db"
+        temp_profile = temp_dir / "aris_profile.db"
+
+        _copy_database(DB_PATH, temp_db)
+        _copy_database(PROFILE_DB_PATH, temp_profile)
+
+        owner = read_database_owner(temp_db)
+        state = load_profile(temp_profile)
+
+        if owner is None or state is None:
+            raise RuntimeError(
+                "Отсутствует профиль или владелец БД."
+            )
+
+        profile = state["profile"]
+
+        if (
+            owner["email"] != profile["email"]
+            or owner["account_id"] != profile["account_id"]
+        ):
+            raise RuntimeError(
+                "Товарная БД принадлежит другому аккаунту."
+            )
+
+        manifest = {
+            "format_version": BACKUP_FORMAT_VERSION,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        timestamp = datetime.now().strftime(
+            "%Y-%m-%d_%H%M%S_%f"
+        )
+
+        backup_path = folder / (
+            f"RC_Inventory_Backup_{timestamp}.zip"
+        )
+
+        temp_zip = folder / (
+            f".RC_Inventory_Backup_{timestamp}.tmp"
+        )
+
+        try:
+            with zipfile.ZipFile(
+                temp_zip,
+                "w",
+                compression=zipfile.ZIP_DEFLATED
+            ) as archive:
+
+                archive.write(
+                    temp_db,
+                    "rc_inventory.db"
+                )
+
+                archive.write(
+                    temp_profile,
+                    "aris_profile.db"
+                )
+
+                archive.writestr(
+                    "manifest.json",
+                    json.dumps(
+                        manifest,
+                        ensure_ascii=False,
+                        indent=2
+                    )
+                )
+
                 if IMAGE_DIR.exists():
                     for image_file in IMAGE_DIR.iterdir():
                         if image_file.is_file():
-                            image_file.unlink()
+                            archive.write(
+                                image_file,
+                                "product_images/" + image_file.name
+                            )
+
+            with zipfile.ZipFile(temp_zip, "r") as archive:
+                bad_file = archive.testzip()
+
+                if bad_file is not None:
+                    raise RuntimeError(
+                        f"Архив повреждён: {bad_file}"
+                    )
+
+            temp_zip.replace(backup_path)
+
+        finally:
+            temp_zip.unlink(missing_ok=True)
 
     return backup_path
+
+
+def _is_current_backup(path):
+    try:
+        with zipfile.ZipFile(path, "r") as archive:
+            required = {
+                "rc_inventory.db",
+                "aris_profile.db",
+                "manifest.json",
+            }
+
+            if not required.issubset(archive.namelist()):
+                return False
+
+            manifest = json.loads(
+                archive.read("manifest.json")
+            )
+
+            return (
+                isinstance(manifest, dict)
+                and manifest.get("format_version") == BACKUP_FORMAT_VERSION
+                and archive.testzip() is None
+            )
+
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+        zipfile.BadZipFile
+    ):
+        return False
+
+def restore_backup(backup_path):
+    from backup.restore_preparation import prepare_restore_files
+    from backup.restore_transaction import (
+        install_prepared_restore,
+        PENDING_NAME,
+    )
+
+    backup_path = Path(backup_path)
+
+    data_dir = DB_PATH.parent.resolve()
+
+    if (
+        DB_PATH.resolve() != data_dir / "rc_inventory.db"
+        or PROFILE_DB_PATH.resolve() != data_dir / "aris_profile.db"
+        or IMAGE_DIR.resolve() != data_dir / "product_images"
+    ):
+        raise RuntimeError(
+            "Некорректное расположение файлов данных ARIS."
+        )
+
+    pending = data_dir / PENDING_NAME
+
+    if pending.exists() or pending.is_symlink():
+        raise RuntimeError(
+            "Обнаружено незавершённое восстановление. "
+            "Перезапустите ARIS."
+        )
+
+    # Проверяем архив и подготавливаем обе БД
+    with prepare_restore_files(
+        backup_path,
+        DB_PATH,
+        PROFILE_DB_PATH
+    ) as prepared:
+
+        # Сохраняем текущее состояние
+        safety_backup = create_backup()
+
+        # Устанавливаем подготовленные файлы
+        try:
+            install_prepared_restore(
+                data_dir,
+                prepared
+            )
+
+        except Exception as error:
+            raise RuntimeError(
+                f"{error}\n\n"
+                "Страховочная резервная копия:\n"
+                f"{safety_backup}"
+            ) from error
+
+    return safety_backup
 
 def cleanup_old_backups():
     """
@@ -273,20 +297,11 @@ def create_automatic_backup():
             backup.stat().st_mtime
         ).date()
 
-        if backup_date == today:
+        if backup_date == today and _is_current_backup(backup):
             cleanup_old_backups()
             return None
 
-    # Временно меняем папку назначения
-    global BACKUP_DIR
-
-    old_backup_dir = BACKUP_DIR
-    BACKUP_DIR = backup_folder
-
-    try:
-        backup_path = create_backup()
-    finally:
-        BACKUP_DIR = old_backup_dir
+    backup_path = create_backup(backup_folder)
 
     cleanup_old_backups()
 

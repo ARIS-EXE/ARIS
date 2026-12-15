@@ -1,6 +1,7 @@
+import gc
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QLockFile
 from PySide6.QtGui import QIcon
 from pathlib import Path
 from PySide6.QtWidgets import (
@@ -17,7 +18,66 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QFileDialog,
 )
+from app_paths import DB_PATH
+from backup.restore_transaction import recover_interrupted_restore
 
+
+app = QApplication(sys.argv)
+
+icon_path = Path(__file__).resolve().parent / "aris.ico"
+
+if icon_path.exists():
+    app.setWindowIcon(QIcon(str(icon_path)))
+
+
+# Блокировка одновременной работы с одной папкой данных
+try:
+    DB_PATH.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    instance_lock = QLockFile(
+        str(DB_PATH.parent / ".aris_instance.lock")
+    )
+
+    instance_lock.setStaleLockTime(0)
+
+    if not instance_lock.tryLock(5000):
+        QMessageBox.warning(
+            None,
+            "Запуск ARIS",
+            "Не удалось получить эксклюзивный "
+            "доступ к папке данных.\n\n"
+            "Возможно, ARIS уже запущен."
+        )
+
+        sys.exit(1)
+
+    # Восстановление после аварийного завершения
+    recovered = recover_interrupted_restore(
+        DB_PATH.parent
+    )
+
+    if recovered:
+        QMessageBox.information(
+            None,
+            "Восстановление ARIS",
+            "Обнаружено незавершённое "
+            "восстановление резервной копии.\n\n"
+            "Исходные данные успешно восстановлены."
+        )
+
+except Exception as error:
+    QMessageBox.critical(
+        None,
+        "Ошибка запуска ARIS",
+        "Не удалось безопасно подготовить "
+        "данные программы.\n\n"
+        f"{error}"
+    )
+
+    sys.exit(1)
 from database.database import initialize_database
 from ui.product_card import ProductCard
 from ui.instance_card import InstanceCard
@@ -549,7 +609,6 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def restore_backup(self):
-        from backup.backup_manager import restore_backup
         from backup.backup_settings import load_settings
 
         settings = load_settings()
@@ -566,12 +625,22 @@ class MainWindow(QMainWindow):
             return
 
         dialog = QMessageBox(self)
-        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setIcon(QMessageBox.Icon.Warning)
         dialog.setWindowTitle("Восстановление")
+
         dialog.setText(
-            "Восстановить данные из выбранной резервной копии?\n\n"
-            "Текущее состояние перед восстановлением "
-            "будет автоматически сохранено."
+            "Восстановить данные из выбранной "
+            "резервной копии?\n\n"
+            "Текущее сохранённое состояние перед "
+            "восстановлением будет автоматически "
+            "сохранено."
+        )
+
+        dialog.setInformativeText(
+            "Все открытые вкладки будут закрыты.\n"
+            "Несохранённые изменения будут потеряны.\n\n"
+            "После восстановления необходимо "
+            "запустить ARIS заново."
         )
 
         continue_button = dialog.addButton(
@@ -592,23 +661,9 @@ class MainWindow(QMainWindow):
         if dialog.clickedButton() != continue_button:
             return
 
-        try:
-            restore_backup(backup_path)
+        self.pending_restore_path = backup_path
 
-            QMessageBox.information(
-                self,
-                "Восстановление",
-                "Данные успешно восстановлены.\n\n"
-                "Для полного применения изменений "
-                "перезапустите программу."
-            )
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Ошибка",
-                f"Не удалось восстановить резервную копию:\n\n{error}"
-            )
+        QApplication.instance().exit(0)
 
     def close_tab(self, index):
         if index == 0:
@@ -761,15 +816,6 @@ from PySide6.QtWidgets import QDialog
 from ui.registration_dialog import RegistrationDialog
 from licensing.startup import prepare_startup
 
-
-app = QApplication(sys.argv)
-
-icon_path = Path(__file__).resolve().parent / "aris.ico"
-
-if icon_path.exists():
-    app.setWindowIcon(QIcon(str(icon_path)))
-
-
 def request_registration_email():
     dialog = RegistrationDialog()
 
@@ -777,7 +823,6 @@ def request_registration_email():
         return dialog.email
 
     return None
-
 
 try:
     if not prepare_startup(
@@ -795,8 +840,63 @@ except Exception as error:
 
     sys.exit(1)
 
-
 window = MainWindow()
+window.pending_restore_path = None
 window.show()
 
-sys.exit(app.exec())
+exit_code = app.exec()
+
+restore_path = window.pending_restore_path
+
+if restore_path is not None:
+
+    try:
+        from shiboken6 import delete, isValid
+        from backup.backup_manager import restore_backup
+
+        app.setQuitOnLastWindowClosed(False)
+
+        if isValid(window):
+            window.hide()
+            delete(window)
+
+        del window
+
+        gc.collect()
+
+        if not instance_lock.isLocked():
+            raise RuntimeError(
+                "Потеряна блокировка папки данных."
+            )
+
+        safety_backup = restore_backup(
+            restore_path
+        )
+
+        QMessageBox.information(
+            None,
+            "Восстановление ARIS",
+            "Данные успешно восстановлены.\n\n"
+            "Страховочная резервная копия:\n"
+            f"{safety_backup}\n\n"
+            "Запустите программу заново."
+        )
+
+        exit_code = 0
+
+    except Exception as error:
+        QMessageBox.critical(
+            None,
+            "Ошибка восстановления",
+            "Не удалось восстановить "
+            "резервную копию:\n\n"
+            f"{error}\n\n"
+            "Запустите программу заново."
+        )
+
+        exit_code = 1
+
+if instance_lock.isLocked():
+    instance_lock.unlock()
+
+sys.exit(exit_code)
