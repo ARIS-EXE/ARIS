@@ -1,0 +1,2 @@
+# Preserve the exact bytes of the ARIS public key
+licensing/public_key.pem -text

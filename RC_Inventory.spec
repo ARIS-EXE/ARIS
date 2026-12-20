@@ -5,7 +5,10 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('aris.ico', '.')],
+    datas=[
+        ('aris.ico', '.'),
+        ('licensing/public_key.pem', 'licensing'),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

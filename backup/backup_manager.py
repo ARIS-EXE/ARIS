@@ -142,6 +142,16 @@ def create_backup(backup_dir=None):
 
     return backup_path
 
+def backup_after_licensing_change(profile_db_path):
+    # Изолированный профиль не должен копировать рабочие данные.
+    if Path(profile_db_path).resolve() != Path(PROFILE_DB_PATH).resolve():
+        return None
+
+    from backup.backup_settings import load_settings
+
+    settings = load_settings()
+
+    return create_backup(settings["backup_folder"])
 
 def _is_current_backup(path):
     try:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app_paths import PROFILE_DB_PATH
 from licensing.profile_database import (
+    PROFILE_SCHEMA_VERSION,
     get_profile_connection,
     initialize_profile_database,
 )
@@ -66,8 +67,14 @@ def _parse_utc(value):
 
     return date
 
-
 def _read_profile(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+
+    if version != PROFILE_SCHEMA_VERSION:
+        raise ProfileDataError(
+            f"Неподдерживаемая версия БД профиля: {version}"
+        )
+
     profile_row = db.execute("""
         SELECT protected_data
         FROM profile
@@ -108,6 +115,22 @@ def _read_profile(db):
         trial = unprotect_data(
             trial_row[0], "trial"
         )
+
+        if set(profile) != {
+            "email",
+            "account_id",
+            "registered_at",
+        }:
+            raise ValueError("Invalid profile fields")
+
+        if set(trial) != {
+            "email",
+            "account_id",
+            "started_at",
+            "expires_at",
+            "last_seen_at",
+        }:
+            raise ValueError("Invalid trial fields")
 
         email = profile["email"]
         account_id = profile["account_id"]

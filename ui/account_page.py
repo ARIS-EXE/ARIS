@@ -13,17 +13,28 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QFrame,
+    QMessageBox,
 )
 
 from app_paths import PROFILE_DB_PATH
 from licensing.profile_manager import load_profile, TRIAL_DAYS
-from licensing.trial_manager import (
-    check_trial_status,
+from licensing.subscription_manager import (
+    check_subscription_status,
     TRIAL_ACTIVE,
-    TRIAL_EXPIRED,
+    PAID_ACTIVE,
+    FREE,
     CLOCK_ROLLBACK,
+    SUBSCRIPTION_ERROR,
 )
-
+from ui.subscription_request_dialog import (
+    SubscriptionRequestDialog,
+)
+from ui.license_activation_dialog import (
+    LicenseActivationDialog,
+)
+from ui.license_history_dialog import (
+    LicenseHistoryDialog,
+)
 
 class AccountPage(QWidget):
     def __init__(self, parent=None, *, profile_db_path=PROFILE_DB_PATH):
@@ -96,10 +107,32 @@ class AccountPage(QWidget):
         subscription_layout.addWidget(self.progress)
 
         dates_layout = QFormLayout()
+
         self.start_label = self._label("—")
         self.end_label = self._label("—")
-        dates_layout.addRow("Начало пробного периода:", self.start_label)
-        dates_layout.addRow("Окончание пробного периода:", self.end_label)
+        self.paid_end_label = self._label("—")
+        self.access_end_label = self._label("—")
+
+        dates_layout.addRow(
+            "Начало пробного периода:",
+            self.start_label
+        )
+
+        dates_layout.addRow(
+            "Окончание пробного периода:",
+            self.end_label
+        )
+
+        dates_layout.addRow(
+            "Окончание платной подписки:",
+            self.paid_end_label
+        )
+
+        dates_layout.addRow(
+            "Доступ к платным функциям до:",
+            self.access_end_label
+        )
+
         subscription_layout.addLayout(dates_layout)
 
         self.message_label = self._label("")
@@ -107,15 +140,45 @@ class AccountPage(QWidget):
 
         buttons_layout = QHBoxLayout()
         self.purchase_button = QPushButton("Купить подписку")
-        self.activation_button = QPushButton("Ввести ключ")
+        self.activation_button = QPushButton("Активировать лицензию")
         for button in (self.purchase_button, self.activation_button):
             button.setMinimumHeight(34)
             button.setEnabled(False)
             button.setToolTip("Функция пока не подключена")
             buttons_layout.addWidget(button, 1)
+        self.purchase_button.clicked.connect(
+            self._open_subscription_request
+        )
+        self.activation_button.clicked.connect(
+            self._open_license_activation
+        )
+
+        self.activation_button.setToolTip(
+            "Активировать лицензию из файла "
+            "или текстового ключа"
+        )
+        self.purchase_button.setToolTip(
+            "Сформировать запрос на подписку"
+        )
+
         subscription_layout.addLayout(buttons_layout)
+        self.history_button = QPushButton(
+            "История лицензий"
+        )
+
+        self.history_button.setMinimumHeight(34)
+        self.history_button.setEnabled(False)
+
+        self.history_button.clicked.connect(
+            self._open_license_history
+        )
+
+        subscription_layout.addWidget(
+            self.history_button
+        )
         subscription_layout.addWidget(self._label(
-            "Покупка и активация подписки пока недоступны."
+            "Для приобретения подписки сформируйте "
+            "запрос и передайте его администратору ARIS."
         ))
         page_layout.addWidget(subscription_box)
 
@@ -183,57 +246,288 @@ class AccountPage(QWidget):
         super().showEvent(event)
         self.refresh()
 
+
+    def _open_subscription_request(self):
+        try:
+            dialog = SubscriptionRequestDialog(
+                self.profile_db_path,
+                self
+            )
+
+            dialog.exec()
+
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Ошибка",
+                str(error)
+            )
+
+        finally:
+            self.refresh()
+
+    def _open_license_activation(self):
+        try:
+            dialog = LicenseActivationDialog(
+                self.profile_db_path,
+                self
+            )
+
+            dialog.exec()
+
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Ошибка",
+                str(error)
+            )
+
+        finally:
+            self.refresh()
+
+    def _open_license_history(self):
+        try:
+            dialog = LicenseHistoryDialog(
+                self.profile_db_path,
+                self
+            )
+
+            dialog.exec()
+
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Ошибка просмотра истории",
+                str(error)
+            )
+
+        finally:
+            self.refresh()
+
     def refresh(self):
-        # Очищаем старые значения, чтобы при ошибке не показать устаревший статус.
+        # Очищаем старые значения.
         self.email_label.setText("—")
         self.registration_label.setText("—")
         self.start_label.setText("—")
         self.end_label.setText("—")
+        self.paid_end_label.setText("—")
+        self.access_end_label.setText("—")
+
         self.remaining_label.clear()
         self.remaining_label.hide()
+
         self.progress.setValue(0)
         self.progress.hide()
+
         self.message_label.clear()
 
+        self.purchase_button.setText("Купить подписку")
+        self.purchase_button.setEnabled(False)
+        self.activation_button.setEnabled(False)
+        self.history_button.setEnabled(False)
         try:
             state = load_profile(self.profile_db_path)
+
             if state is None:
                 raise ValueError("Профиль не создан")
-            result = check_trial_status(self.profile_db_path)
 
             profile = state["profile"]
-            self.email_label.setText(profile["email"])
-            self.registration_label.setText(self._format_date(profile["registered_at"]))
-            self.start_label.setText(self._format_date(result["started_at"], True))
-            self.end_label.setText(self._format_date(result["expires_at"], True))
+            self.history_button.setEnabled(True)
+            self.email_label.setText(
+                profile["email"]
+            )
+
+            self.registration_label.setText(
+                self._format_date(
+                    profile["registered_at"]
+                )
+            )
+
+            result = check_subscription_status(
+                self.profile_db_path
+            )
 
             status = result["status"]
-            if status == TRIAL_ACTIVE:
-                self._set_status("Пробный период активен", "active")
-                days = result["remaining_days"]
-                self.remaining_label.setText("Осталось: " + self._days_text(days))
-                self.remaining_label.show()
-                self.progress.setValue(days)
-                self.progress.show()
-                self.message_label.setText(
-                    "Пробный период рассчитан на 90 суток. Даты указаны по местному времени."
+            trial = result["trial"]
+            self.purchase_button.setEnabled(
+                status in (
+                    TRIAL_ACTIVE,
+                    PAID_ACTIVE,
+                    FREE,
                 )
-            elif status == TRIAL_EXPIRED:
-                self._set_status("Пробный период завершён")
-                self.remaining_label.setText("Бесплатная версия")
+            )
+            self.activation_button.setEnabled(
+                status in (
+                    TRIAL_ACTIVE,
+                    PAID_ACTIVE,
+                    FREE,
+                )
+            )
+            if trial is not None:
+                self.start_label.setText(
+                    self._format_date(
+                        trial["started_at"],
+                        True
+                    )
+                )
+
+                self.end_label.setText(
+                    self._format_date(
+                        trial["expires_at"],
+                        True
+                    )
+                )
+
+            if result["paid_expires_at"]:
+                self.paid_end_label.setText(
+                    self._format_date(
+                        result["paid_expires_at"],
+                        True
+                    )
+                )
+
+                self.purchase_button.setText(
+                    "Продлить подписку"
+                )
+
+            else:
+                self.paid_end_label.setText(
+                    "Нет активированных лицензий"
+                )
+
+            if result["access_expires_at"]:
+                self.access_end_label.setText(
+                    self._format_date(
+                        result["access_expires_at"],
+                        True
+                    )
+                )
+
+            # Активный пробный период
+            if status == TRIAL_ACTIVE:
+                self._set_status(
+                    "Пробный период активен",
+                    "active"
+                )
+
+                days = result["remaining_days"]
+
+                self.remaining_label.setText(
+                    "Осталось: " + self._days_text(days)
+                )
                 self.remaining_label.show()
-                self.message_label.setText("Основные функции ARIS остаются доступны.")
-            elif status == CLOCK_ROLLBACK:
-                self._set_status("Некорректное системное время", "warning")
+
+                self.progress.setValue(
+                    trial["remaining_days"]
+                )
+                self.progress.show()
+
                 self.message_label.setText(
-                    "Проверьте дату и время компьютера. Последнее зафиксированное время: "
-                    + self._format_date(result["last_seen_at"], True)
+                    "Пробный период рассчитан на 90 суток. "
+                    "Даты указаны по местному времени."
+                )
+
+            # Активная платная подписка
+            elif status == PAID_ACTIVE:
+                self._set_status(
+                    "Платная подписка активна",
+                    "active"
+                )
+
+                self.remaining_label.setText(
+                    "Осталось: "
+                    + self._days_text(
+                        result["remaining_days"]
+                    )
+                )
+                self.remaining_label.show()
+
+                self.purchase_button.setText(
+                    "Продлить подписку"
+                )
+
+                self.message_label.setText(
+                    "Платная подписка действует. "
+                    "Даты указаны по местному времени."
+                )
+
+            # Бесплатная версия
+            elif status == FREE:
+                if result["paid_expires_at"]:
+                    self._set_status(
+                        "Срок подписки истёк"
+                    )
+                else:
+                    self._set_status(
+                        "Пробный период завершён"
+                    )
+
+                self.remaining_label.setText(
+                    "Бесплатная версия"
+                )
+                self.remaining_label.show()
+
+                self.message_label.setText(
+                    "Основные функции ARIS "
+                    "остаются доступны."
+                )
+
+            # Перевод системного времени назад
+            elif status == CLOCK_ROLLBACK:
+                self._set_status(
+                    "Некорректное системное время",
+                    "warning"
+                )
+
+                self.paid_end_label.setText("—")
+
+                self.message_label.setText(
+                    "Проверьте дату и время компьютера. "
+                    "Последнее зафиксированное время: "
+                    + self._format_date(
+                        trial["last_seen_at"],
+                        True
+                    )
                     + ". Основные функции ARIS доступны."
                 )
+
+            # Ошибка лицензирования
+            elif status == SUBSCRIPTION_ERROR:
+                self._set_status(
+                    "Не удалось определить статус подписки",
+                    "warning"
+                )
+
+                self.paid_end_label.setText("—")
+
+                self.message_label.setText(
+                    (
+                        result["error"]
+                        or "Ошибка данных лицензирования."
+                    )
+                    + "\nОсновные функции ARIS доступны."
+                )
+
             else:
-                raise ValueError("Неизвестный статус пробного периода")
+                raise ValueError(
+                    "Неизвестный статус подписки"
+                )
+
         except Exception as error:
+            self.purchase_button.setEnabled(False)
+            self.activation_button.setEnabled(False)
             self.remaining_label.hide()
             self.progress.hide()
-            self._set_status("Не удалось определить статус подписки", "warning")
-            self.message_label.setText(str(error))
+
+            self.paid_end_label.setText("—")
+            self.access_end_label.setText("—")
+
+            self._set_status(
+                "Не удалось определить статус подписки",
+                "warning"
+            )
+
+            self.message_label.setText(
+                str(error)
+                + "\nОсновные функции ARIS доступны."
+            )

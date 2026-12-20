@@ -42,6 +42,21 @@ def protect_data(data, purpose):
 
     return _cipher.encrypt(raw)
 
+def _unique_object(pairs):
+    result = {}
+
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+
+        result[key] = value
+
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("Invalid JSON constant")
+
 
 def unprotect_data(token, purpose):
     if not isinstance(purpose, str) or not purpose:
@@ -58,16 +73,27 @@ def unprotect_data(token, purpose):
         raw = _cipher.decrypt(token)
 
         envelope = json.loads(
-            raw.decode("utf-8")
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant
         )
 
-    except (InvalidToken, TypeError, ValueError) as exc:
+    except (
+        InvalidToken,
+        TypeError,
+        ValueError,
+        RecursionError
+    ) as exc:
         raise ProtectedDataError(
             "Защищённые данные повреждены или изменены"
         ) from exc
 
     if (
         not isinstance(envelope, dict)
+        or set(envelope) != {
+            "version", "purpose", "data"
+        }
+        or type(envelope.get("version")) is not int
         or envelope.get("version") != DATA_FORMAT_VERSION
         or envelope.get("purpose") != purpose
         or not isinstance(envelope.get("data"), dict)

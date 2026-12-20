@@ -100,15 +100,15 @@ def synchronize_trial_start(
                     ))
 
                 return earliest.isoformat()
+
 def check_trial_status(
     profile_db_path=PROFILE_DB_PATH,
     *,
     now=None
 ):
     """
-    Проверяет состояние пробного периода,
-    контролирует системное время и обновляет
-    последнее известное время работы.
+    Проверяет состояние пробного периода
+    в собственной транзакции.
     """
 
     if not Path(profile_db_path).is_file():
@@ -122,94 +122,101 @@ def check_trial_status(
         with db:
             db.execute("BEGIN IMMEDIATE")
 
-            state = _read_profile(db)
-
-            if state is None:
-                raise ProfileDataError(
-                    "Профиль не создан"
-                )
-
-            trial = state["trial"]
-
-            current_time = (
-                datetime.now(timezone.utc)
-                if now is None
-                else now
+            return _check_trial_status(
+                db, now=now
             )
 
-            if (
-                not isinstance(current_time, datetime)
-                or current_time.utcoffset() is None
-            ):
-                raise ValueError(
-                    "Время должно содержать часовой пояс"
-                )
 
-            current_time = current_time.astimezone(
-                timezone.utc
+def _check_trial_status(db, *, now=None):
+    """
+    Проверяет системное время и пробный период
+    внутри уже открытой транзакции.
+    """
+
+    state = _read_profile(db)
+
+    if state is None:
+        raise ProfileDataError(
+            "Профиль не создан"
+        )
+
+    trial = state["trial"]
+
+    current_time = (
+        datetime.now(timezone.utc)
+        if now is None
+        else now
+    )
+
+    if (
+        not isinstance(current_time, datetime)
+        or current_time.utcoffset() is None
+    ):
+        raise ValueError(
+            "Время должно содержать часовой пояс"
+        )
+
+    current_time = current_time.astimezone(
+        timezone.utc
+    )
+
+    started = _parse_utc(
+        trial["started_at"]
+    )
+
+    expires = _parse_utc(
+        trial["expires_at"]
+    )
+
+    last_seen = _parse_utc(
+        trial["last_seen_at"]
+    )
+
+    if current_time < last_seen:
+        status = CLOCK_ROLLBACK
+
+    else:
+        if current_time > last_seen:
+
+            trial["last_seen_at"] = (
+                current_time.isoformat()
             )
 
-            started = _parse_utc(
-                trial["started_at"]
-            )
+            db.execute("""
+                UPDATE trial
+                SET protected_data = ?
+                WHERE profile_id = 1
+            """, (
+                protect_data(trial, "trial"),
+            ))
 
-            expires = _parse_utc(
-                trial["expires_at"]
-            )
+            last_seen = current_time
 
-            last_seen = _parse_utc(
-                trial["last_seen_at"]
-            )
+        if current_time >= expires:
+            status = TRIAL_EXPIRED
 
-            # Проверяем перевод системного времени назад
-            if current_time < last_seen:
-                status = CLOCK_ROLLBACK
+        else:
+            status = TRIAL_ACTIVE
 
-            else:
-                # Сохраняем только более позднее время
-                if current_time > last_seen:
+    effective_time = max(
+        current_time,
+        last_seen
+    )
 
-                    trial["last_seen_at"] = (
-                        current_time.isoformat()
-                    )
+    remaining_seconds = max(
+        0,
+        (expires - effective_time).total_seconds()
+    )
 
-                    db.execute("""
-                        UPDATE trial
-                        SET protected_data = ?
-                        WHERE profile_id = 1
-                    """, (
-                        protect_data(trial, "trial"),
-                    ))
+    remaining_days = ceil(
+        remaining_seconds / 86400
+    )
 
-                    last_seen = current_time
-
-                if current_time >= expires:
-                    status = TRIAL_EXPIRED
-
-                else:
-                    status = TRIAL_ACTIVE
-
-            # Перевод часов назад не увеличивает
-            # отображаемое оставшееся время
-            effective_time = max(
-                current_time,
-                last_seen
-            )
-
-            remaining_seconds = max(
-                0,
-                (expires - effective_time).total_seconds()
-            )
-
-            remaining_days = ceil(
-                remaining_seconds / 86400
-            )
-
-            return {
-                "status": status,
-                "started_at": started.isoformat(),
-                "expires_at": expires.isoformat(),
-                "last_seen_at": last_seen.isoformat(),
-                "checked_at": current_time.isoformat(),
-                "remaining_days": remaining_days,
-            }
+    return {
+        "status": status,
+        "started_at": started.isoformat(),
+        "expires_at": expires.isoformat(),
+        "last_seen_at": last_seen.isoformat(),
+        "checked_at": current_time.isoformat(),
+        "remaining_days": remaining_days,
+    }
