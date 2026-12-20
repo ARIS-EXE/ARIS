@@ -5,7 +5,13 @@ from models.commission_formula import (
     VARIABLES,
 )
 import sqlite3
-from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import Qt, QSettings, QSignalBlocker
+
+from licensing.access_manager import (
+    DELIVERY_OPTIONS,
+    COMMISSION_FORMULA,
+    check_feature_access,
+)
 from PySide6.QtWidgets import (
     QComboBox,    
     QDialog,
@@ -92,7 +98,15 @@ class SettingsDialog(QDialog):
             "font-size: 20px; font-weight: bold;"
         )
         delivery_layout.addWidget(delivery_title)
-
+        self.delivery_access_hint = QLabel(
+            "Управление способами доставки доступно "
+            "в рамках подписки ARIS."
+        )
+        self.delivery_access_hint.setWordWrap(True)
+        self.delivery_access_hint.setStyleSheet(
+            "color: #b8860b;"
+        )
+        delivery_layout.addWidget(self.delivery_access_hint)
         self.delivery_table = QTableWidget()
         self.delivery_table.setColumnCount(3)
         self.delivery_table.setHorizontalHeaderLabels([
@@ -202,7 +216,15 @@ class SettingsDialog(QDialog):
             "font-size: 20px; font-weight: bold;"
         )
         formula_layout.addWidget(formula_title)
-
+        self.formula_access_hint = QLabel(
+            "Настройка и применение формулы комиссии "
+            "доступны в рамках подписки ARIS."
+        )
+        self.formula_access_hint.setWordWrap(True)
+        self.formula_access_hint.setStyleSheet(
+            "color: #b8860b;"
+        )
+        formula_layout.addWidget(self.formula_access_hint)
         formula_layout.addWidget(
             QLabel(
                 "Соберите формулу кнопками ниже. "
@@ -290,7 +312,7 @@ class SettingsDialog(QDialog):
 
         clear_formula_button = QPushButton("Очистить")
         clear_formula_button.clicked.connect(
-            self.commission_formula_input.clear
+            self.clear_commission_formula
         )
 
         save_formula_button = QPushButton("Сохранить формулу")
@@ -436,11 +458,123 @@ class SettingsDialog(QDialog):
         )
 
         self.default_delivery_combo.currentIndexChanged.connect(
-            self.save_new_product_defaults
+            self.save_default_delivery
         )
         self.default_commission_combo.currentIndexChanged.connect(
-            self.save_new_product_defaults
+            self.save_default_commission
         )
+
+        self.delivery_controls = (
+            add_delivery_button,
+            delete_delivery_button,
+        )
+
+        self.formula_controls = (
+            formula_page.findChildren(QPushButton)
+        )
+
+        self.refresh_premium_access()
+        self.pages.currentChanged.connect(
+            self.on_settings_page_changed
+        )
+
+    def on_settings_page_changed(self, index):
+        self.refresh_premium_access()
+
+        if index == 2:
+            self.load_commission_formula_example()
+
+    def refresh_premium_access(self):
+        delivery_allowed = check_feature_access(
+            DELIVERY_OPTIONS
+        )["allowed"]
+
+        formula_allowed = check_feature_access(
+            COMMISSION_FORMULA
+        )["allowed"]
+
+        # Управление способами доставки
+        for button in self.delivery_controls:
+            button.setEnabled(delivery_allowed)
+
+        self.delivery_access_hint.setVisible(
+            not delivery_allowed
+        )
+
+        self.default_delivery_combo.setEnabled(
+            delivery_allowed
+        )
+
+        self.default_delivery_combo.setToolTip(
+            ""
+            if delivery_allowed
+            else "Доступно по подписке ARIS"
+        )
+
+        # Конструктор формулы комиссии
+        for button in self.formula_controls:
+            button.setEnabled(formula_allowed)
+
+        self.formula_access_hint.setVisible(
+            not formula_allowed
+        )
+
+        # Тип комиссии по умолчанию
+        formula_index = self.default_commission_combo.findData(
+            "formula"
+        )
+
+        if formula_index >= 0:
+            item = self.default_commission_combo.model().item(
+                formula_index
+            )
+
+            if item is not None:
+                item.setEnabled(formula_allowed)
+                item.setToolTip(
+                    ""
+                    if formula_allowed
+                    else "Доступно по подписке ARIS"
+                )
+
+        if not formula_allowed:
+            self.formula_example_label.setText(
+                "Расчёт по формуле недоступен "
+                "без активной подписки."
+            )
+
+    def require_premium_access(self, feature):
+        result = check_feature_access(feature)
+
+        if result["allowed"]:
+            return True
+
+        self.refresh_premium_access()
+
+        messages = {
+            "subscription_required": (
+                "Эта функция доступна в рамках "
+                "подписки ARIS."
+            ),
+            "clock_rollback": (
+                "Проверьте системную дату и время."
+            ),
+            "subscription_error": (
+                "Не удалось проверить состояние подписки."
+            ),
+        }
+
+        QMessageBox.information(
+            self,
+            "Подписка ARIS",
+            messages.get(
+                result["reason"],
+                "Платная функция недоступна."
+            )
+        )
+
+        return False
+
     def load_purchase_defaults(self):
         price, shipping = get_purchase_distribution_defaults()
 
@@ -457,7 +591,13 @@ class SettingsDialog(QDialog):
             self.default_purchase_price_combo.currentData(),
             self.default_purchase_shipping_combo.currentData()
         )
+
     def load_new_product_defaults(self):
+        with QSignalBlocker(self.default_delivery_combo):
+            with QSignalBlocker(self.default_commission_combo):
+                self._load_new_product_defaults()
+
+    def _load_new_product_defaults(self):
         settings = QSettings("ARIS", "ARIS")
 
         saved_delivery = settings.value(
@@ -476,28 +616,32 @@ class SettingsDialog(QDialog):
         )
 
         with closing(sqlite3.connect(DB_PATH)) as connection, connection:
-            rows = connection.execute(
-                """
+            rows = connection.execute("""
                 SELECT id, name
                 FROM delivery_options
                 ORDER BY name COLLATE NOCASE
-                """
-            ).fetchall()
+            """).fetchall()
 
         for option_id, name in rows:
             self.default_delivery_combo.addItem(
                 name, option_id
             )
 
-        if saved_delivery is not None:
-            index = self.default_delivery_combo.findData(
-                int(saved_delivery)
-            )
+        if saved_delivery not in (None, "", "None"):
+            try:
+                delivery_id = int(saved_delivery)
+            except (TypeError, ValueError):
+                delivery_id = None
 
-            if index >= 0:
-                self.default_delivery_combo.setCurrentIndex(
-                    index
+            if delivery_id is not None:
+                index = self.default_delivery_combo.findData(
+                    delivery_id
                 )
+
+                if index >= 0:
+                    self.default_delivery_combo.setCurrentIndex(
+                        index
+                    )
 
         index = self.default_commission_combo.findData(
             saved_commission
@@ -508,16 +652,40 @@ class SettingsDialog(QDialog):
                 index
             )
 
-    def save_new_product_defaults(self, *_):
-        settings = QSettings("ARIS", "ARIS")
+    def save_default_delivery(self, *_):
+        if not self.require_premium_access(
+            DELIVERY_OPTIONS
+        ):
+            self.load_new_product_defaults()
+            return
 
-        delivery_id = self.default_delivery_combo.currentData()
-        commission_type = self.default_commission_combo.currentData()
+        settings = QSettings("ARIS", "ARIS")
 
         settings.setValue(
             "new_product/default_delivery_id",
-            delivery_id
+            self.default_delivery_combo.currentData()
         )
+
+    def save_default_commission(self, *_):
+        commission_type = (
+            self.default_commission_combo.currentData()
+        )
+
+        if commission_type == "formula":
+            if not self.require_premium_access(
+                COMMISSION_FORMULA
+            ):
+                self.load_new_product_defaults()
+                return
+
+        if commission_type not in (
+            "formula",
+            "fixed",
+            "percent",
+        ):
+            return
+
+        settings = QSettings("ARIS", "ARIS")
 
         settings.setValue(
             "new_product/default_commission_type",
@@ -564,11 +732,23 @@ class SettingsDialog(QDialog):
             )
 
     def add_delivery_option(self):
-        name, ok = QInputDialog.getText(
-            self,
-            "Новый вариант",
+        if not self.require_premium_access(
+            DELIVERY_OPTIONS
+        ):
+            return
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Новый вариант")
+        dialog.setLabelText(
             "Название варианта доставки и упаковки:"
         )
+        dialog.setInputMode(
+            QInputDialog.InputMode.TextInput
+        )
+        dialog.setOkButtonText("Далее")
+        dialog.setCancelButtonText("Отмена")
+
+        ok = dialog.exec() == QDialog.DialogCode.Accepted
+        name = dialog.textValue()
 
         if not ok:
             return
@@ -583,28 +763,43 @@ class SettingsDialog(QDialog):
             )
             return
 
-        shipping_cost, ok = QInputDialog.getInt(
-            self,
-            "Стоимость доставки",
-            "Стоимость доставки :",
-            0,
-            0,
-            100000000
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Стоимость доставки")
+        dialog.setLabelText("Стоимость доставки:")
+        dialog.setInputMode(
+            QInputDialog.InputMode.IntInput
         )
+        dialog.setIntRange(0, 100000000)
+        dialog.setIntValue(0)
+        dialog.setOkButtonText("Далее")
+        dialog.setCancelButtonText("Отмена")
+
+        ok = dialog.exec() == QDialog.DialogCode.Accepted
+        shipping_cost = dialog.intValue()
 
         if not ok:
             return
 
-        packaging_cost, ok = QInputDialog.getInt(
-            self,
-            "Стоимость упаковки",
-            "Стоимость упаковки :",
-            0,
-            0,
-            100000000
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Стоимость упаковки")
+        dialog.setLabelText("Стоимость упаковки:")
+        dialog.setInputMode(
+            QInputDialog.InputMode.IntInput
         )
+        dialog.setIntRange(0, 100000000)
+        dialog.setIntValue(0)
+        dialog.setOkButtonText("Добавить")
+        dialog.setCancelButtonText("Отмена")
+
+        ok = dialog.exec() == QDialog.DialogCode.Accepted
+        packaging_cost = dialog.intValue()
 
         if not ok:
+            return
+
+        if not self.require_premium_access(
+            DELIVERY_OPTIONS
+        ):
             return
 
         try:
@@ -628,7 +823,12 @@ class SettingsDialog(QDialog):
 
         self.load_delivery_options()
         self.load_new_product_defaults()
+
     def delete_delivery_option(self):
+        if not self.require_premium_access(
+            DELIVERY_OPTIONS
+        ):
+            return
         row = self.delivery_table.currentRow()
 
         if row < 0:
@@ -645,16 +845,33 @@ class SettingsDialog(QDialog):
         )
         name = name_item.text()
 
-        answer = QMessageBox.question(
-            self,
-            "Удаление варианта",
-            f"Удалить вариант «{name}»?",
-            QMessageBox.StandardButton.Yes
-            | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
+        dialog = QMessageBox(self)
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle("Удаление варианта")
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Удалить вариант «{name}»?")
+
+        delete_button = dialog.addButton(
+            "Удалить",
+            QMessageBox.ButtonRole.YesRole
         )
 
-        if answer != QMessageBox.StandardButton.Yes:
+        cancel_button = dialog.addButton(
+            "Отмена",
+            QMessageBox.ButtonRole.NoRole
+        )
+
+        dialog.setDefaultButton(cancel_button)
+        dialog.setEscapeButton(cancel_button)
+
+        dialog.exec()
+
+        if dialog.clickedButton() != delete_button:
+            return
+
+        if not self.require_premium_access(
+            DELIVERY_OPTIONS
+        ):
             return
 
         try:
@@ -677,6 +894,7 @@ class SettingsDialog(QDialog):
 
         self.load_delivery_options()
         self.load_new_product_defaults()
+
     def create_backup(self):
         self.main_window.create_backup()
 
@@ -692,10 +910,28 @@ class SettingsDialog(QDialog):
         dialog.exec()
 
     def insert_formula_text(self, text):
+        if not self.require_premium_access(
+            COMMISSION_FORMULA
+        ):
+            return
+
         current = self.commission_formula_input.text()
         self.commission_formula_input.setText(current + text)
 
+    def clear_commission_formula(self):
+        if not self.require_premium_access(
+            COMMISSION_FORMULA
+        ):
+            return
+
+        self.commission_formula_input.clear()
+
     def save_commission_formula(self):
+        if not self.require_premium_access(
+            COMMISSION_FORMULA
+        ):
+            return
+
         from database.database import get_connection
 
         formula = self.commission_formula_input.text().strip()
@@ -775,6 +1011,15 @@ class SettingsDialog(QDialog):
         self.load_commission_formula_example()
 
     def load_commission_formula_example(self):
+        if not check_feature_access(
+            COMMISSION_FORMULA
+        )["allowed"]:
+            self.formula_example_label.setText(
+                "Расчёт по формуле недоступен "
+                "без активной подписки."
+            )
+            return
+
         from database.database import get_connection
         from models.commission_formula import (
             evaluate_formula,

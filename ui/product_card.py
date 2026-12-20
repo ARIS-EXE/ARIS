@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from PySide6.QtCore import Qt, QSettings
+from PySide6.QtCore import Qt, QSettings, QSignalBlocker
 from PySide6.QtGui import QPixmap, QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -32,7 +32,11 @@ from ui.product_statistics import ProductStatisticsDialog
 from ui.context_menus import show_instance_menu
 
 from app_paths import IMAGE_DIR
-
+from licensing.access_manager import (
+    DELIVERY_OPTIONS,
+    COMMISSION_FORMULA,
+    check_feature_access,
+)
 MAX_IMAGE_SIZE = 2 * 1024 * 1024
 
 ALLOWED_IMAGE_EXTENSIONS = {
@@ -535,6 +539,53 @@ class ProductCard(QWidget):
         else:
             self.update_image_buttons()
             self.update_delete_button()
+        self.refresh_premium_access()
+
+    def refresh_premium_access(self):
+        delivery_allowed = check_feature_access(
+            DELIVERY_OPTIONS
+        )["allowed"]
+
+        formula_allowed = check_feature_access(
+            COMMISSION_FORMULA
+        )["allowed"]
+
+        self.delivery_option.setEnabled(
+            delivery_allowed
+        )
+
+        self.delivery_option.setToolTip(
+            ""
+            if delivery_allowed
+            else "Доступно по подписке ARIS. "
+                 "Используются ручные значения доставки и упаковки."
+        )
+
+        formula_index = self.commission_type.findData(
+            "formula"
+        )
+
+        if formula_index >= 0:
+            item = self.commission_type.model().item(
+                formula_index
+            )
+
+            if item is not None:
+                item.setEnabled(formula_allowed)
+
+                item.setToolTip(
+                    ""
+                    if formula_allowed
+                    else "Доступно по подписке ARIS"
+                )
+
+        return delivery_allowed, formula_allowed
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.load_delivery_options()
+        self.refresh_premium_access()
+
     def copy_product_data(self):
         from PySide6.QtWidgets import QApplication
 
@@ -1354,9 +1405,14 @@ class ProductCard(QWidget):
             self.get_form_state()
             != getattr(self, "_saved_form_state", None)
         )
+
     def apply_new_product_defaults(self):
         if self.product_id is not None:
             return
+
+        delivery_allowed, formula_allowed = (
+            self.refresh_premium_access()
+        )
 
         settings = QSettings("ARIS", "ARIS")
 
@@ -1370,7 +1426,9 @@ class ProductCard(QWidget):
             "formula"
         )
 
-        if delivery_id not in (None, "", "None"):
+        if delivery_allowed and delivery_id not in (
+            None, "", "None"
+        ):
             try:
                 delivery_id = int(delivery_id)
             except (TypeError, ValueError):
@@ -1382,7 +1440,12 @@ class ProductCard(QWidget):
                 )
 
                 if index >= 0:
-                    self.delivery_option.setCurrentIndex(index)
+                    self.delivery_option.setCurrentIndex(
+                        index
+                    )
+
+        if commission_type == "formula" and not formula_allowed:
+            commission_type = "percent"
 
         index = self.commission_type.findData(
             commission_type
@@ -1392,6 +1455,7 @@ class ProductCard(QWidget):
             self.commission_type.setCurrentIndex(index)
 
         self.update_commission_suffix()
+
     def load_product(self):
         if self.allow_deleted:
             deleted_condition = ""
@@ -1496,18 +1560,7 @@ class ProductCard(QWidget):
             product[9] or 0
         )
 
-        delivery_option_id = product[10]
-
-        delivery_index = self.delivery_option.findData(
-            delivery_option_id
-        )
-
-        if delivery_index >= 0:
-            self.delivery_option.setCurrentIndex(
-                delivery_index
-            )
-        else:
-            self.delivery_option.setCurrentIndex(0)
+        self.select_delivery_option(product[10])
 
         commission_type = (
             product[11] or "percent"
@@ -1536,29 +1589,94 @@ class ProductCard(QWidget):
 
         self.update_image_buttons()
         self._saved_form_state = self.get_form_state()
-    def load_delivery_options(self):
-        connection = get_connection()
-        cursor = connection.cursor()
 
-        cursor.execute(
-            """
-            SELECT id, name
-            FROM delivery_options
-            ORDER BY name COLLATE NOCASE
-            """
+    def load_delivery_options(self):
+        selected_id = self.delivery_option.currentData()
+
+        connection = get_connection()
+
+        try:
+            options = connection.execute(
+                """
+                SELECT id, name
+                FROM delivery_options
+                ORDER BY name COLLATE NOCASE
+                """
+            ).fetchall()
+
+        finally:
+            connection.close()
+
+        with QSignalBlocker(self.delivery_option):
+            self.delivery_option.clear()
+
+            self.delivery_option.addItem(
+                "Не выбран", None
+            )
+
+            for option_id, name in options:
+                self.delivery_option.addItem(
+                    name, option_id
+                )
+
+            self.select_delivery_option(selected_id)
+
+    def select_delivery_option(self, option_id):
+        index = self.delivery_option.findData(
+            option_id
         )
 
-        options = cursor.fetchall()
-        connection.close()
+        if index < 0 and option_id is not None:
+            self.delivery_option.addItem(
+                f"Удалённый вариант (ID: {option_id})",
+                option_id
+            )
 
-        for option_id, name in options:
-            self.delivery_option.addItem(name, option_id)
+            index = self.delivery_option.count() - 1
+
+            item = self.delivery_option.model().item(
+                index
+            )
+
+            if item is not None:
+                item.setEnabled(False)
+
+        self.delivery_option.setCurrentIndex(
+            max(0, index)
+        )
 
     def on_delivery_option_changed(self, index):
+        if not check_feature_access(
+            DELIVERY_OPTIONS
+        )["allowed"]:
+            self.refresh_premium_access()
+
+            saved_state = getattr(
+                self, "_saved_form_state", None
+            )
+
+            saved_delivery_id = (
+                saved_state[10]
+                if saved_state is not None
+                else None
+            )
+
+            self.select_delivery_option(
+                saved_delivery_id
+            )
+
+            QMessageBox.information(
+                self,
+                "Подписка ARIS",
+                "Выбор способа доставки доступен "
+                "в рамках подписки ARIS."
+            )
+
+            return
+
         if self.delivery_option.currentData() is not None:
             self.packaging.setValue(0)
             self.buyer_shipping.setValue(0)
-
 
     def check_duplicates(self):
         barcode = self.barcode.text().strip()
@@ -1610,21 +1728,38 @@ class ProductCard(QWidget):
                 ).fetchone()
 
                 if duplicate:
-                    answer = QMessageBox.question(
-                        self,
-                        "Возможный дубликат артикула",
+                    dialog = QMessageBox(self)
+                    dialog.setIcon(QMessageBox.Icon.Question)
+                    dialog.setWindowTitle(
+                        "Возможный дубликат артикула"
+                    )
+                    dialog.setTextFormat(
+                        Qt.TextFormat.PlainText
+                    )
+                    dialog.setText(
                         "У другого товара уже есть такой артикул.\n\n"
                         f"ID: {duplicate[0]}\n"
                         f"Производитель: {duplicate[1] or '—'}\n"
-                        f"Артикул: {duplicate[2] or '—'}\n"
                         f"Название: {duplicate[3] or '—'}\n\n"
-                        "Всё равно продолжить сохранение?",
-                        QMessageBox.StandardButton.Yes
-                        | QMessageBox.StandardButton.No,
-                        QMessageBox.StandardButton.No
+                        "Всё равно продолжить сохранение?"
                     )
 
-                    if answer != QMessageBox.StandardButton.Yes:
+                    save_button = dialog.addButton(
+                        "Сохранить",
+                        QMessageBox.ButtonRole.YesRole
+                    )
+
+                    cancel_button = dialog.addButton(
+                        "Отмена",
+                        QMessageBox.ButtonRole.NoRole
+                    )
+
+                    dialog.setDefaultButton(cancel_button)
+                    dialog.setEscapeButton(cancel_button)
+
+                    dialog.exec()
+
+                    if dialog.clickedButton() != save_button:
                         return False
 
             return True
@@ -1655,12 +1790,120 @@ class ProductCard(QWidget):
         try:
             connection = get_connection()
 
+            delivery_allowed, formula_allowed = (
+                self.refresh_premium_access()
+            )
+
             commission_type = (
                 self.commission_type.currentData()
             )
+
             delivery_option_id = (
                 self.delivery_option.currentData()
             )
+
+            saved_delivery_id = None
+            saved_commission_type = None
+            saved_commission_value = 0
+
+            if self.product_id is not None:
+                saved = connection.execute(
+                    """
+                    SELECT
+                        default_delivery_option_id,
+                        default_commission_type,
+                        default_commission_value
+                    FROM products
+                    WHERE id = ?
+                    """,
+                    (self.product_id,)
+                ).fetchone()
+
+                if saved is None:
+                    raise ValueError(
+                        "Товар не найден."
+                    )
+
+                (
+                    saved_delivery_id,
+                    saved_commission_type,
+                    saved_commission_value,
+                ) = saved
+
+            restricted_changes = False
+
+            if not delivery_allowed:
+                if delivery_option_id != saved_delivery_id:
+                    self.select_delivery_option(
+                        saved_delivery_id
+                    )
+
+                    restricted_changes = True
+
+            elif (
+                delivery_option_id is not None
+                and delivery_option_id != saved_delivery_id
+            ):
+                option_exists = connection.execute(
+                    """
+                    SELECT 1
+                    FROM delivery_options
+                    WHERE id = ?
+                    """,
+                    (delivery_option_id,)
+                ).fetchone()
+
+                if option_exists is None:
+                    self.select_delivery_option(
+                        saved_delivery_id
+                    )
+
+                    QMessageBox.warning(
+                        self,
+                        "Способ доставки",
+                        "Выбранный способ доставки был удалён.\n\n"
+                        "Проверьте настройки и повторите сохранение."
+                    )
+
+                    return False
+
+            if (
+                not formula_allowed
+                and commission_type == "formula"
+                and saved_commission_type != "formula"
+            ):
+                fallback_type = (
+                    saved_commission_type
+                    if saved_commission_type in (
+                        "percent", "fixed"
+                    )
+                    else "percent"
+                )
+
+                index = self.commission_type.findData(
+                    fallback_type
+                )
+
+                self.commission_type.setCurrentIndex(
+                    index
+                )
+
+                self.commission_value.setValue(
+                    saved_commission_value or 0
+                )
+
+                restricted_changes = True
+
+            if restricted_changes:
+                QMessageBox.information(
+                    self,
+                    "Подписка ARIS",
+                    "Изменение платных настроек недоступно. "
+                    "Недоступные изменения отменены.\n\n"
+                    "Проверьте данные и повторите сохранение."
+                )
+
+                return False
             if self.product_id is None:
 
                 cursor = connection.execute(

@@ -548,20 +548,43 @@ class MainWindow(QMainWindow):
         copy.packaging.setValue(source.packaging.value())
         copy.buyer_shipping.setValue(source.buyer_shipping.value())
 
-        delivery_index = copy.delivery_option.findData(
-            source.delivery_option.currentData()
+        delivery_allowed, formula_allowed = (
+            copy.refresh_premium_access()
         )
-        if delivery_index >= 0:
-            copy.delivery_option.setCurrentIndex(delivery_index)
+
+        # Копирование способа доставки
+        if delivery_allowed:
+            delivery_id = source.delivery_option.currentData()
+        else:
+            delivery_id = None
+
+        delivery_index = copy.delivery_option.findData(
+            delivery_id
+        )
+
+        copy.delivery_option.setCurrentIndex(
+            max(0, delivery_index)
+        )
+
+        # Копирование настроек комиссии
+        commission_type = source.commission_type.currentData()
+        commission_value = source.commission_value.value()
+
+        if commission_type == "formula" and not formula_allowed:
+            commission_type = "percent"
+            commission_value = 0
 
         commission_index = copy.commission_type.findData(
-            source.commission_type.currentData()
+            commission_type
         )
+
         if commission_index >= 0:
-            copy.commission_type.setCurrentIndex(commission_index)
+            copy.commission_type.setCurrentIndex(
+                commission_index
+            )
 
         copy.commission_value.setValue(
-            source.commission_value.value()
+            commission_value
         )
 
         # Штрихкод и фотографию не копируем.
@@ -742,10 +765,13 @@ class MainWindow(QMainWindow):
         )
 
     def open_analytics(self):
+        from ui.analytics_page import AnalyticsPage
+
         self.open_section(
             "Аналитика",
-            lambda: Dashboard()
+            AnalyticsPage
         )
+
     def open_categories(self):
         self.open_section(
             "Категории",

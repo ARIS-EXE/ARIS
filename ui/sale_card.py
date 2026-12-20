@@ -24,6 +24,11 @@ from PySide6.QtWidgets import (
 from database.database import get_connection
 from models.calculations import calculate_profit
 from models.commission_formula import evaluate_formula, FormulaError
+from licensing.access_manager import (
+    DELIVERY_OPTIONS,
+    COMMISSION_FORMULA,
+    check_feature_access,
+)
 from ui.context_menus import (
     add_open_product_action,
     add_open_instance_action,
@@ -122,6 +127,21 @@ class SaleCard(QWidget):
             )
             self.total_labels.append(label)
         layout.addWidget(self.totals_widget)
+        self.premium_expenses_hint = QLabel(
+            "При заполнении некоторых позиций "
+            "платные настройки были недоступны. "
+            "Проверьте стоимость доставки, упаковки и комиссии."
+        )
+
+        self.premium_expenses_hint.setWordWrap(True)
+
+        self.premium_expenses_hint.setStyleSheet(
+            "color: #b8860b;"
+        )
+
+        self.premium_expenses_hint.hide()
+
+        layout.addWidget(self.premium_expenses_hint)
         header.sectionResized.connect(self.sync_totals_columns)
         header.geometriesChanged.connect(self.sync_totals_columns)
         self.items_table.horizontalScrollBar().valueChanged.connect(
@@ -397,6 +417,7 @@ class SaleCard(QWidget):
         return super().eventFilter(obj, event)
 
     def load_sale(self):
+        self.premium_expenses_hint.hide()
         from models.sale import (
             get_sale,
             get_sale_items
@@ -1008,17 +1029,52 @@ class SaleCard(QWidget):
 
         self.remove_table_row(row)
 
+    def refresh_premium_expenses_hint(self):
+        if self.items_table.rowCount() == 0:
+            self.premium_expenses_hint.hide()
+            return
+
+        warning_required = False
+
+        for row in range(self.items_table.rowCount()):
+            shipping = self.items_table.cellWidget(row, 8)
+            commission = self.items_table.cellWidget(row, 10)
+
+            if (
+                shipping is not None
+                and shipping.property("premium_delivery_blocked")
+            ):
+                warning_required = True
+                break
+
+            if (
+                commission is not None
+                and commission.property("premium_formula_blocked")
+            ):
+                warning_required = True
+                break
+
+        self.premium_expenses_hint.setVisible(
+            warning_required
+        )
+
     def remove_table_row(self, row):
-        instance_id = self.items_table.item(row, 0).data(Qt.UserRole)
+        instance_id = self.items_table.item(
+            row, 0
+        ).data(Qt.UserRole)
+
         self.items_table.removeRow(row)
         self.selected_instance_ids.discard(instance_id)
+
         self.existing_item_values = {
             old_row - (old_row > row): values
             for old_row, values in self.existing_item_values.items()
             if old_row != row
         }
+
         self.update_totals()
         self.refresh_available_instances()
+        self.refresh_premium_expenses_hint()
 
     def select_instance(
         self,
@@ -1050,7 +1106,6 @@ class SaleCard(QWidget):
             instance_id
         )
 
-        self.commission_manual = False
         self.selected_instance_id = instance_id
         from database.database import get_connection
 
@@ -1184,7 +1239,17 @@ class SaleCard(QWidget):
         delivery_shipping = None
         delivery_packaging = None
 
-        if default_delivery_option_id is not None:
+        delivery_option_blocked = (
+            default_delivery_option_id is not None
+            and not check_feature_access(
+                DELIVERY_OPTIONS
+            )["allowed"]
+        )
+
+        if (
+            default_delivery_option_id is not None
+            and not delivery_option_blocked
+        ):
             connection = get_connection()
 
             try:
@@ -1244,7 +1309,20 @@ class SaleCard(QWidget):
             9,
             packaging
         )
+        if delivery_option_blocked:
+            hint = (
+                "Способ доставки недоступен без подписки ARIS. "
+                "Используются ручные значения карточки товара."
+            )
 
+            buyer_shipping.setToolTip(hint)
+            packaging.setToolTip(hint)
+
+            buyer_shipping.setProperty(
+                "premium_delivery_blocked", True
+            )
+
+            self.refresh_premium_expenses_hint()
         commission = AmountSpinBox()
 
         commission.setProperty(
@@ -1262,27 +1340,86 @@ class SaleCard(QWidget):
             10,
             commission
         )
+        commission.setProperty("auto_updating", False)
 
-        commission.editingFinished.connect(
-            lambda: setattr(
-                self,
-                "commission_manual",
-                True
-            )
+        def mark_manual_commission(*_):
+            if not commission.property("auto_updating"):
+                commission.setProperty("manual", True)
+
+                if commission.property(
+                    "premium_formula_blocked"
+                ):
+                    commission.setProperty(
+                        "premium_formula_blocked", False
+                    )
+
+                    commission.setToolTip("")
+
+                    self.refresh_premium_expenses_hint()
+
+        def set_auto_commission(value):
+            commission.setProperty("auto_updating", True)
+
+            try:
+                commission.setValue(value)
+            finally:
+                commission.setProperty("auto_updating", False)
+
+        commission.valueChanged.connect(
+            mark_manual_commission
         )
 
-
-
+        commission.lineEdit().textEdited.connect(
+            mark_manual_commission
+        )
         commission.setProperty("warning_shown", False)
+        if default_commission_type == "formula":
+            if not check_feature_access(
+                COMMISSION_FORMULA
+            )["allowed"]:
+                commission.setToolTip(
+                    "Расчёт по формуле доступен "
+                    "по подписке ARIS. "
+                    "Введите комиссию вручную."
+                )
+
+                commission.setProperty(
+                    "premium_formula_blocked", True
+                )
+
+                self.refresh_premium_expenses_hint()
 
         def update_commission(value):
-
             if commission.property("manual"):
                 return
 
-            # Пока цена продажи не введена — не рассчитываем комиссию.
+            if default_commission_type == "formula":
+                if not check_feature_access(
+                    COMMISSION_FORMULA
+                )["allowed"]:
+                    set_auto_commission(0)
+
+                    commission.setToolTip(
+                        "Расчёт по формуле доступен "
+                        "по подписке ARIS. "
+                        "Введите комиссию вручную."
+                    )
+
+                    commission.setProperty(
+                        "premium_formula_blocked", True
+                    )
+
+                    self.refresh_premium_expenses_hint()
+                    return
+
+                commission.setToolTip("")
+                commission.setProperty(
+                    "premium_formula_blocked", False
+                )
+
+                self.refresh_premium_expenses_hint()
             if value <= 0:
-                commission.clear()
+                set_auto_commission(0)
                 return
 
             if default_commission_type == "percent":
@@ -1295,16 +1432,20 @@ class SaleCard(QWidget):
 
             elif default_commission_type == "formula":
                 if not commission_formula:
-                    commission.clear()
+                    set_auto_commission(0)
 
                     if not commission.property("warning_shown"):
-                        commission.setProperty("warning_shown", True)
+                        commission.setProperty(
+                            "warning_shown", True
+                        )
+
                         QMessageBox.warning(
                             self,
                             "Комиссия",
                             "Глобальная формула комиссии не задана. "
                             "Введите комиссию вручную."
                         )
+
                     return
 
                 values = {
@@ -1315,6 +1456,7 @@ class SaleCard(QWidget):
                     "packaging": packaging.value(),
                     "buyer_shipping": buyer_shipping.value(),
                 }
+
                 try:
                     result = evaluate_formula(
                         commission_formula,
@@ -1322,10 +1464,13 @@ class SaleCard(QWidget):
                     )
 
                 except FormulaError as error:
-                    commission.clear()
+                    set_auto_commission(0)
 
                     if not commission.property("warning_shown"):
-                        commission.setProperty("warning_shown", True)
+                        commission.setProperty(
+                            "warning_shown", True
+                        )
+
                         QMessageBox.warning(
                             self,
                             "Ошибка расчёта комиссии",
@@ -1333,23 +1478,30 @@ class SaleCard(QWidget):
                             f"Причина: {error}\n\n"
                             "Введите комиссию вручную."
                         )
+
                     return
 
             else:
-                commission.clear()
+                set_auto_commission(0)
                 return
 
-            commission.setValue(max(0, round(result)))
+            set_auto_commission(
+                max(0, round(result))
+            )
 
         sale_price.valueChanged.connect(update_commission)
-
-        commission.editingFinished.connect(
-            lambda: commission.setProperty(
-                "manual",
-                True
+        if default_commission_type == "formula":
+            buyer_shipping.valueChanged.connect(
+                lambda *_: update_commission(
+                    sale_price.value()
+                )
             )
-        )
 
+            packaging.valueChanged.connect(
+                lambda *_: update_commission(
+                    sale_price.value()
+                )
+            )
         number_item = self.items_table.item(row, 0)
 
         sale_price.valueChanged.connect(
