@@ -17,6 +17,10 @@ from PySide6.QtWidgets import (
 )
 
 from app_paths import PROFILE_DB_PATH
+from licensing.purchase_info import (
+    SUBSCRIPTION_PRICES,
+    subscription_plan_label,
+)
 from licensing.profile_manager import load_profile, TRIAL_DAYS
 from licensing.subscription_manager import (
     check_subscription_status,
@@ -176,25 +180,61 @@ class AccountPage(QWidget):
         subscription_layout.addWidget(
             self.history_button
         )
+        prices_title = self._label(
+            "Стоимость подписки"
+        )
+
+        prices_title.setStyleSheet(
+            "font-size: 15px; font-weight: bold;"
+        )
+
+        subscription_layout.addWidget(prices_title)
+
+        for months in SUBSCRIPTION_PRICES:
+            subscription_layout.addWidget(
+                self._label(
+                    subscription_plan_label(months)
+                )
+            )
+
         subscription_layout.addWidget(self._label(
-            "Для приобретения подписки сформируйте "
-            "запрос и передайте его администратору ARIS."
+            "Для приобретения или продления подписки "
+            "нажмите соответствующую кнопку и следуйте "
+            "инструкции по оплате и получению лицензии."
+        ))
+
+        subscription_layout.addWidget(self._label(
+            "Оплата производится один раз за выбранный "
+            "период. Автоматическое продление отсутствует."
         ))
         page_layout.addWidget(subscription_box)
 
-        # Возможности будущей подписки
+        # Возможности подписки
         features_box = QGroupBox("Возможности подписки")
         features_layout = QVBoxLayout(features_box)
         features_layout.setContentsMargins(16, 20, 16, 16)
+
         for feature in (
-            "Расширенная аналитика",
             "Расширенные настройки доставки и упаковки",
             "Настройка формулы комиссии",
+            "Расширенная аналитика (в разработке)",
         ):
-            features_layout.addWidget(self._label("• " + feature))
+            features_layout.addWidget(
+                self._label("• " + feature)
+            )
+
         features_layout.addWidget(self._label(
-            "Планируемый состав платной версии."
+            "Расширенная аналитика входит в стоимость "
+            "подписки и станет доступна после её выпуска "
+            "без дополнительной оплаты."
         ))
+
+        features_layout.addWidget(self._label(
+            "Все доступные платные возможности можно "
+            "использовать в течение 90-дневного "
+            "пробного периода."
+        ))
+
         page_layout.addWidget(features_box)
 
         footer_title = QLabel("Ваши данные всегда доступны")

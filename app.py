@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
 )
 from app_paths import DB_PATH
+from licensing.purchase_info import VK_COMMUNITY_URL
+from app_version import APP_VERSION
 from backup.restore_transaction import recover_interrupted_restore
 
 
@@ -241,11 +243,22 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.dashboard)
 
         version_label = QLabel(
-            "Версия 1.2.0  Prod. by Iev37"
+            f'<a href="{VK_COMMUNITY_URL}" '
+            'style="color: #5185c9; text-decoration: none;">'
+            'ARIS ВКонтакте</a>'
+            f'  |  Версия {APP_VERSION}  Prod. by Iev37'
         )
+
+        version_label.setTextFormat(
+            Qt.TextFormat.RichText
+        )
+
+        version_label.setOpenExternalLinks(True)
+
         version_label.setAlignment(
             Qt.AlignmentFlag.AlignRight
         )
+
         version_label.setStyleSheet(
             "color: #999999; font-size: 11px;"
         )

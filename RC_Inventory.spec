@@ -8,6 +8,7 @@ a = Analysis(
     datas=[
         ('aris.ico', '.'),
         ('licensing/public_key.pem', 'licensing'),
+        ('assets/payment_qr.jpg', 'assets'),
     ],
     hiddenimports=[],
     hookspath=[],
