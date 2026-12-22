@@ -1,0 +1,49 @@
+﻿ARIS 1.3.0 — THIRD-PARTY NOTICES / СТОРОННИЕ КОМПОНЕНТЫ
+
+Собственные компоненты ARIS распространяются по LICENSE.txt ARIS.
+Сторонние компоненты принадлежат соответствующим правообладателям и
+распространяются на условиях собственных лицензий. Ограничения лицензии ARIS
+не отменяют прав пользователей по лицензиям сторонних компонентов.
+
+ARIS's own components are governed by LICENSE.txt. Third-party components
+remain governed by their respective licenses. Nothing in the ARIS license
+restricts rights granted by those licenses.
+
+Qt, PySide6, Shiboken6 6.11.2: applicable library components — GNU LGPLv3.
+The GPLv3 and LGPLv3 texts are in licenses/Qt-GNU/. Upstream licensing and
+attribution files are in licenses/upstream_notices.zip under Qt-6.11.2/.
+Source access and replacement instructions: THIRD_PARTY_SOURCE_ACCESS.txt.
+Qt copyright and third-party attributions: see the original notices.
+https://doc.qt.io/qt-6.11/licenses-used-in-qt.html
+https://doc.qt.io/qtforpython-6.11/licenses.html
+https://doc.qt.io/qt-6.11/qtpdf-licensing.html
+
+Python 3.14.7 — PSF and bundled component notices: licenses/Python-3.14.7/.
+SQLite 3.50.4 — public domain: https://sqlite.org/copyright.html
+PyQtGraph 0.14.0 — MIT: licenses/pyqtgraph-0.14.0/.
+NumPy 2.5.5 — BSD-3-Clause and bundled component licenses: licenses/numpy-2.5.5/.
+OpenBLAS, LAPACK and GCC Runtime Library Exception notices are in the
+original NumPy wheel LICENSE.txt, including their upstream references.
+Colorama 0.4.6 — BSD-3-Clause: licenses/colorama-0.4.6/.
+CFFI 2.1.1 — MIT: licenses/cffi-2.1.1/.
+Cryptography 51.0.1 — Apache-2.0 or BSD-3-Clause: licenses/cryptography-51.0.1/.
+Rust dependencies: licenses/SBOM/ and licenses/upstream_notices.zip (rust/).
+For self_cell 1.3.0 the Apache-2.0 alternative is selected; unicode-ident
+also requires the Unicode-3.0 license (included in its upstream files).
+OpenSSL 3.5.7 and 4.1.1 — Apache-2.0: original notices in
+licenses/upstream_notices.zip under OpenSSL-3.5.7/ and OpenSSL-4.1.1/.
+PyInstaller 6.22.3 — original license and bootloader exception in
+licenses/pyinstaller-6.22.3/. Additional build tool notices are retained.
+
+Additional components identified in the Windows build:
+Mesa/LLVM (opengl32sw.dll): Qt's upstream attribution and build references:
+https://doc.qt.io/qt-6.11/qt-attribution-llvmpipe.html
+https://wiki.qt.io/MesaLlvmpipe
+Microsoft Visual C++ Runtime — Microsoft Corporation; governed by Microsoft
+redistribution terms, not the ARIS license or LGPL.
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+
+Archive contents include original upstream notices for entire source modules,
+including components not necessarily present in the ARIS binary. The inclusion
+of a license text does not indicate that ARIS itself is licensed under that
+license, nor that every component covered by that text is shipped in ARIS.

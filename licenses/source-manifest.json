@@ -1,0 +1,337 @@
+[
+  {
+    "group": "rust",
+    "label": "rust/asn1-0.25.1",
+    "filename": "asn1-0.25.1.crate",
+    "url": "https://static.crates.io/crates/asn1/asn1-0.25.1.crate",
+    "sha256": "c8c471698abfbafd1307fa726d63fad5a01c4c44328fb35ae5e7f9d1d0b0713a",
+    "reported_sha256": "c8c471698abfbafd1307fa726d63fad5a01c4c44328fb35ae5e7f9d1d0b0713a",
+    "notice_files": 3
+  },
+  {
+    "group": "rust",
+    "label": "rust/asn1_derive-0.25.1",
+    "filename": "asn1_derive-0.25.1.crate",
+    "url": "https://static.crates.io/crates/asn1_derive/asn1_derive-0.25.1.crate",
+    "sha256": "80e0938b96e7b7a78214c6367ade497f507b157cd45df7ed384a5afc795272c1",
+    "reported_sha256": "80e0938b96e7b7a78214c6367ade497f507b157cd45df7ed384a5afc795272c1",
+    "notice_files": 3
+  },
+  {
+    "group": "rust",
+    "label": "rust/base64-0.23.1",
+    "filename": "base64-0.23.1.crate",
+    "url": "https://static.crates.io/crates/base64/base64-0.23.1.crate",
+    "sha256": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5",
+    "reported_sha256": "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/bitflags-2.13.2",
+    "filename": "bitflags-2.13.2.crate",
+    "url": "https://static.crates.io/crates/bitflags/bitflags-2.13.2.crate",
+    "sha256": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
+    "reported_sha256": "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/cfg-if-1.0.5",
+    "filename": "cfg-if-1.0.5.crate",
+    "url": "https://static.crates.io/crates/cfg-if/cfg-if-1.0.5.crate",
+    "sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+    "reported_sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/foreign-types-shared-0.1.1",
+    "filename": "foreign-types-shared-0.1.1.crate",
+    "url": "https://static.crates.io/crates/foreign-types-shared/foreign-types-shared-0.1.1.crate",
+    "sha256": "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b",
+    "reported_sha256": "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/foreign-types-0.3.2",
+    "filename": "foreign-types-0.3.2.crate",
+    "url": "https://static.crates.io/crates/foreign-types/foreign-types-0.3.2.crate",
+    "sha256": "f6f339eb8adc052cd2ca78910fda869aefa38d22d5cb648e6485e4d3fc06f3b1",
+    "reported_sha256": "f6f339eb8adc052cd2ca78910fda869aefa38d22d5cb648e6485e4d3fc06f3b1",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/heck-0.5.0",
+    "filename": "heck-0.5.0.crate",
+    "url": "https://static.crates.io/crates/heck/heck-0.5.0.crate",
+    "sha256": "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea",
+    "reported_sha256": "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/itoa-1.0.19",
+    "filename": "itoa-1.0.19.crate",
+    "url": "https://static.crates.io/crates/itoa/itoa-1.0.19.crate",
+    "sha256": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4",
+    "reported_sha256": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/libc-0.2.191",
+    "filename": "libc-0.2.191.crate",
+    "url": "https://static.crates.io/crates/libc/libc-0.2.191.crate",
+    "sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+    "reported_sha256": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/once_cell-1.21.4",
+    "filename": "once_cell-1.21.4.crate",
+    "url": "https://static.crates.io/crates/once_cell/once_cell-1.21.4.crate",
+    "sha256": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
+    "reported_sha256": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/openssl-macros-0.1.1",
+    "filename": "openssl-macros-0.1.1.crate",
+    "url": "https://static.crates.io/crates/openssl-macros/openssl-macros-0.1.1.crate",
+    "sha256": "a948666b637a0f465e8564c73e89d4dde00d72d4d473cc972f390fc3dcee7d9c",
+    "reported_sha256": "a948666b637a0f465e8564c73e89d4dde00d72d4d473cc972f390fc3dcee7d9c",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/openssl-sys-0.9.118",
+    "filename": "openssl-sys-0.9.118.crate",
+    "url": "https://static.crates.io/crates/openssl-sys/openssl-sys-0.9.118.crate",
+    "sha256": "19c413d6ec9ebaf5e1c829d355cb3e9f783778d700f135be0921d52fce3c60ae",
+    "reported_sha256": "19c413d6ec9ebaf5e1c829d355cb3e9f783778d700f135be0921d52fce3c60ae",
+    "notice_files": 3
+  },
+  {
+    "group": "rust",
+    "label": "rust/openssl-0.10.82",
+    "filename": "openssl-0.10.82.crate",
+    "url": "https://static.crates.io/crates/openssl/openssl-0.10.82.crate",
+    "sha256": "4de8111e94a56adca7ebfe6c365b6d42f99deb69b74b6becacd4204e2f193aa2",
+    "reported_sha256": "4de8111e94a56adca7ebfe6c365b6d42f99deb69b74b6becacd4204e2f193aa2",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/pem-4.0.0",
+    "filename": "pem-4.0.0.crate",
+    "url": "https://static.crates.io/crates/pem/pem-4.0.0.crate",
+    "sha256": "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120",
+    "reported_sha256": "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120",
+    "notice_files": 3
+  },
+  {
+    "group": "rust",
+    "label": "rust/portable-atomic-1.15.0",
+    "filename": "portable-atomic-1.15.0.crate",
+    "url": "https://static.crates.io/crates/portable-atomic/portable-atomic-1.15.0.crate",
+    "sha256": "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85",
+    "reported_sha256": "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/proc-macro2-1.0.107",
+    "filename": "proc-macro2-1.0.107.crate",
+    "url": "https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate",
+    "sha256": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+    "reported_sha256": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/pyo3-ffi-0.30.1",
+    "filename": "pyo3-ffi-0.30.1.crate",
+    "url": "https://static.crates.io/crates/pyo3-ffi/pyo3-ffi-0.30.1.crate",
+    "sha256": "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4",
+    "reported_sha256": "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/pyo3-macros-backend-0.30.1",
+    "filename": "pyo3-macros-backend-0.30.1.crate",
+    "url": "https://static.crates.io/crates/pyo3-macros-backend/pyo3-macros-backend-0.30.1.crate",
+    "sha256": "38b89f066f2ae72a2aef52d1537ca2fcd104440ebfadee06e97aa90738a25b9b",
+    "reported_sha256": "38b89f066f2ae72a2aef52d1537ca2fcd104440ebfadee06e97aa90738a25b9b",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/pyo3-macros-0.30.1",
+    "filename": "pyo3-macros-0.30.1.crate",
+    "url": "https://static.crates.io/crates/pyo3-macros/pyo3-macros-0.30.1.crate",
+    "sha256": "c46d2e5862c7bb8207e3b639f713dda3c499933444784154c11d013c5a691b60",
+    "reported_sha256": "c46d2e5862c7bb8207e3b639f713dda3c499933444784154c11d013c5a691b60",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/pyo3-0.30.1",
+    "filename": "pyo3-0.30.1.crate",
+    "url": "https://static.crates.io/crates/pyo3/pyo3-0.30.1.crate",
+    "sha256": "229ca13b8a15bb0d1487b81ab975bfcd97513416499a8312011b6036e42e0de4",
+    "reported_sha256": "229ca13b8a15bb0d1487b81ab975bfcd97513416499a8312011b6036e42e0de4",
+    "notice_files": 6
+  },
+  {
+    "group": "rust",
+    "label": "rust/quote-1.0.47",
+    "filename": "quote-1.0.47.crate",
+    "url": "https://static.crates.io/crates/quote/quote-1.0.47.crate",
+    "sha256": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+    "reported_sha256": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/self_cell-1.3.0",
+    "filename": "self_cell-1.3.0.crate",
+    "url": "https://static.crates.io/crates/self_cell/self_cell-1.3.0.crate",
+    "sha256": "2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813",
+    "reported_sha256": "2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/syn-2.0.119",
+    "filename": "syn-2.0.119.crate",
+    "url": "https://static.crates.io/crates/syn/syn-2.0.119.crate",
+    "sha256": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+    "reported_sha256": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/syn-3.0.10",
+    "filename": "syn-3.0.10.crate",
+    "url": "https://static.crates.io/crates/syn/syn-3.0.10.crate",
+    "sha256": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
+    "reported_sha256": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
+    "notice_files": 4
+  },
+  {
+    "group": "rust",
+    "label": "rust/unicode-ident-1.0.27",
+    "filename": "unicode-ident-1.0.27.crate",
+    "url": "https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.27.crate",
+    "sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+    "reported_sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+    "notice_files": 5
+  },
+  {
+    "group": "openssl",
+    "label": "OpenSSL-3.5.7",
+    "filename": "openssl-3.5.7.tar.gz",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.7/openssl-3.5.7.tar.gz",
+    "checksum_url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.7/openssl-3.5.7.tar.gz.sha256",
+    "reported_sha256": "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8",
+    "notice_files": 4
+  },
+  {
+    "group": "openssl",
+    "label": "OpenSSL-4.1.1",
+    "filename": "openssl-4.1.1.tar.gz",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz",
+    "sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
+    "reported_sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
+    "notice_files": 4
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtbase",
+    "filename": "qtbase-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtbase-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtbase-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "5b2e00eccaf5a4d8c14134ffa0ea8dfd0a35ae1ffc7f8d87fa4305a1ed23cf22",
+    "notice_files": 171
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtdeclarative",
+    "filename": "qtdeclarative-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtdeclarative-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtdeclarative-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "215b7b70517e380123eabc6b92243f3c47b6f016a91d126057dbe53551c6b430",
+    "notice_files": 36
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtsvg",
+    "filename": "qtsvg-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtsvg-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtsvg-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "d594337feca84c26fb67fe87b85e6a5c12fda404b611d905f9d138210c311876",
+    "notice_files": 11
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtimageformats",
+    "filename": "qtimageformats-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtimageformats-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtimageformats-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "cecd8900f34b6550076309bc94f62f828008b633a4239e0a08c86788f41001f8",
+    "notice_files": 13
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qttranslations",
+    "filename": "qttranslations-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qttranslations-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qttranslations-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "021684c1a7937a9fabc3b056a6698ad5978794caf9ac190fd6cc11399e67c014",
+    "notice_files": 5
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qttools",
+    "filename": "qttools-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qttools-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qttools-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "9ea75af35c512f7e09e61c8c3af3997f13b4d43bb099cf43fcec470126b4041e",
+    "notice_files": 31
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtwebengine",
+    "filename": "qtwebengine-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtwebengine-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtwebengine-everywhere-src-6.11.2.tar.xz.sha256",
+    "sha256": "6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163",
+    "reported_sha256": "6101c1aa00ff933d1b65ee5d167f76e8d71b9ac5b378b0111277723ebda7c163",
+    "notice_files": 2929
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/qtshadertools",
+    "filename": "qtshadertools-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtshadertools-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/archive/qt/6.11/6.11.2/submodules/qtshadertools-everywhere-src-6.11.2.tar.xz.sha256",
+    "reported_sha256": "805046b8b7757665586890b375940047e874ae3ab00adb6d3f2b38fc6b200b1c",
+    "notice_files": 20
+  },
+  {
+    "group": "qt",
+    "label": "Qt-6.11.2/pyside-setup",
+    "filename": "pyside-setup-everywhere-src-6.11.2.tar.xz",
+    "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.2-src/pyside-setup-everywhere-src-6.11.2.tar.xz",
+    "checksum_url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.2-src/pyside-setup-everywhere-src-6.11.2.tar.xz.sha256",
+    "sha256": "cba47efbaad1bedd529725cbc14e21f156c7a19366f07b3edfbb076ffd7afdf8",
+    "reported_sha256": "cba47efbaad1bedd529725cbc14e21f156c7a19366f07b3edfbb076ffd7afdf8",
+    "notice_files": 30
+  }
+]

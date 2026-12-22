@@ -1,0 +1,167 @@
+﻿ARIS — Лицензионное соглашение / Software License Agreement
+Редакция / Edition: 1.0 (ARIS 1.3.0)
+Copyright © 2026 Iev37. Все права защищены / All rights reserved.
+
+РУССКАЯ ВЕРСИЯ
+
+1. Предмет соглашения
+ARIS — программа для учёта товаров, закупок и продаж. Настоящее соглашение
+регулирует использование принадлежащих правообладателю компонентов ARIS,
+включая исходный код, исполняемые файлы, оформление и документацию.
+Правообладатель указан под именем Iev37 (далее — Правообладатель).
+Сторонние компоненты распространяются на условиях своих лицензий (раздел 6).
+
+2. Разрешённое использование
+Правообладатель предоставляет пользователю неисключительное право установить
+и использовать официальную версию ARIS для личных и коммерческих целей.
+Основные функции доступны бесплатно, без ограничения срока использования.
+Разрешается создавать резервные копии программы для собственного использования.
+Исходный код в публичном репозитории предоставляется для ознакомления.
+Доступ к исходному коду сам по себе не означает предоставления открытой лицензии.
+Просмотр и создание форков в рамках возможностей GitHub допускаются в пределах
+прав, предоставленных условиями этой платформы.
+
+3. Пробный период и подписка
+При регистрации нового аккаунта в ARIS предоставляется пробный период
+продолжительностью 90 суток для доступных расширенных возможностей.
+После его окончания расширенные возможности предоставляются на основании
+действующей лицензии на подписку. Доступные сроки подписки и стоимость
+указываются в программе и подтверждаются до оплаты.
+Подписка приобретается на выбранный срок; автоматическое списание средств
+и автоматическое продление не предусмотрены.
+Расширенная аналитика в версии 1.3.0 находится в разработке. После выпуска
+соответствующих функций они будут доступны в рамках действующей подписки
+без дополнительной платы за эти функции.
+По окончании пробного периода или подписки основные функции и доступ
+к пользовательским данным в рамках этих функций сохраняются.
+Условия оплаты, выдачи лицензии и возврата средств доводятся до покупателя
+до оплаты. Настоящее соглашение не ограничивает предусмотренные законом
+права покупателя, в том числе право на возврат средств в установленных законом случаях.
+
+4. Исключительные права и ограничения
+Исключительные права на собственные компоненты ARIS сохраняются за
+Правообладателем. Приобретение подписки не означает передачу этих прав.
+Без отдельного разрешения Правообладателя не допускаются распространение
+копий ARIS вне официальных каналов, распространение изменённых сборок,
+продажа или предоставление сублицензий на ARIS, а также использование
+собственного кода ARIS в других продуктах. Разрешается делиться ссылками
+на официальные страницы программы и её загрузки.
+Не допускается обход ограничений подписки с целью неправомерного получения
+доступа к платным функциям, подделка или несанкционированная выдача лицензий.
+Указанные ограничения действуют только в пределах прав Правообладателя
+и не ограничивают права, предоставленные применимым законодательством,
+условиями GitHub или лицензиями сторонних компонентов (раздел 6).
+
+5. Данные пользователя
+Настоящее соглашение не передаёт Правообладателю права на данные пользователя.
+Пользователь отвечает за ведение собственного учёта и создание резервных копий.
+Для приобретения подписки пользователь передаёт необходимые сведения для
+обработки заявки по официальному каналу связи. Условия обработки персональных
+данных устанавливаются отдельно в соответствии с применимым законодательством.
+
+6. Сторонние компоненты
+ARIS использует сторонние компоненты, в том числе Qt, PySide6 и Shiboken6
+(применимые компоненты — на условиях GNU LGPL версии 3), а также PyQtGraph,
+NumPy и другие библиотеки на условиях их собственных лицензий.
+Сведения о распространяемых компонентах и тексты их лицензий приводятся
+в сопроводительных материалах релиза.
+Ничто в настоящем соглашении не ограничивает права, предоставленные этими
+лицензиями, включая право изменять библиотеки, заменять их совместимыми
+модифицированными версиями и выполнять необходимые изменения и обратное
+проектирование для отладки таких модификаций в объёме, предусмотренном LGPL.
+В случае противоречия в отношении стороннего компонента применяются условия
+его лицензии.
+
+7. Ответственность и обязательные права
+ARIS является инструментом товарного учёта. Пользователь самостоятельно
+проверяет исходные данные, результаты расчётов и принимаемые на их основе решения.
+В пределах, допускаемых применимым законодательством, программа предоставляется
+без дополнительных гарантий, кроме прямо заявленных Правообладателем условий.
+Ничто в настоящем соглашении не исключает обязательные гарантии, ответственность
+или права пользователей, предусмотренные применимым законодательством.
+Новая редакция соглашения не отменяет ранее предоставленные права и не изменяет
+условия уже приобретённой подписки задним числом.
+
+8. Контакты
+Официальное сообщество: https://vk.ru/arisexe
+Репозиторий: https://github.com/ARIS-EXE/ARIS
+
+ENGLISH VERSION
+
+1. Scope
+ARIS is software for inventory, purchase and sales management. This agreement
+covers the ARIS components owned by the rights holder, including source code,
+executables, design and documentation. The rights holder is identified as
+Iev37 (the Rights Holder). Third-party components remain subject to their own
+licenses (section 6).
+
+2. Permitted use
+The Rights Holder grants a non-exclusive right to install and use the official
+version of ARIS for personal and commercial purposes. Core features are
+available free of charge without a time limit. Users may make backup copies
+of the software for their own use. Source code in the public repository is
+made available for inspection; access does not itself grant an open-source
+license. Viewing and forking within GitHub are permitted to the extent of
+the rights granted by the platform's terms.
+
+3. Trial and subscription
+A new ARIS account receives a 90-day trial of the available advanced features.
+After the trial, advanced features require a valid subscription license.
+Available subscription periods and prices are displayed in the application
+and confirmed before payment. Subscriptions are purchased for a selected
+period and do not renew or charge automatically.
+Advanced analytics is under development in version 1.3.0. Once released,
+these features will be available within an active subscription without an
+additional charge for those features.
+After the trial or subscription expires, core features and access to user data
+through those features remain available. Payment, license delivery and refund
+terms are communicated before purchase. This agreement does not restrict
+mandatory purchaser rights, including statutory refund rights.
+
+4. Intellectual property and restrictions
+Exclusive rights in the proprietary ARIS components remain with the Rights
+Holder. A subscription does not transfer those rights.
+Unless separately authorized by the Rights Holder, distribution of ARIS copies
+outside official channels, redistribution of modified builds, resale or
+sublicensing of ARIS, and incorporation of proprietary ARIS code into other
+products are not permitted. Sharing links to official pages and downloads
+is permitted.
+Circumventing subscription restrictions to obtain unauthorized access to paid
+features, forging licenses or issuing them without authorization is prohibited.
+These restrictions apply only to the extent of the Rights Holder's rights and
+do not restrict rights granted by applicable law, GitHub's terms or third-party
+licenses (section 6).
+
+5. User data
+This agreement does not transfer rights in user data to the Rights Holder.
+Users are responsible for maintaining their records and backups. To purchase a
+subscription, users provide information necessary to process their requests
+through an official contact channel. Personal data processing terms are
+provided separately in accordance with applicable law.
+
+6. Third-party components
+ARIS uses third-party components, including Qt, PySide6 and Shiboken6
+(applicable components under GNU LGPL version 3), as well as PyQtGraph,
+NumPy and other libraries under their respective licenses. Details and license
+texts for distributed components are provided with the release.
+Nothing in this agreement restricts rights granted by those licenses,
+including modifying libraries, replacing them with compatible modified
+versions, and making changes and reverse engineering as necessary to debug
+such modifications to the extent provided by the LGPL. In the event of a
+conflict concerning a third-party component, that component's license governs.
+
+7. Liability and mandatory rights
+ARIS is an inventory management tool. Users should verify input data,
+calculation results and decisions based on them. To the extent permitted by
+applicable law, the software is provided without additional warranties beyond
+those expressly offered by the Rights Holder. Nothing in this agreement
+excludes mandatory warranties, liability or user rights under applicable law.
+Revised terms do not revoke previously granted rights or retroactively change
+the terms of an existing subscription.
+
+8. Contact
+Official community: https://vk.ru/arisexe
+Repository: https://github.com/ARIS-EXE/ARIS
+
+The Russian version prevails in case of discrepancies in translation, subject
+to mandatory applicable law.

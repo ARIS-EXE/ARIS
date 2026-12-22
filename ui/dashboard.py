@@ -6,16 +6,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QFrame,
-QSizePolicy
 )
 
-from PySide6.QtCharts import (
-    QChart,
-    QChartView,
-    QLineSeries,
-    QValueAxis,
-    QCategoryAxis,
-)
+from ui.chart_widgets import create_line_chart
 
 from models.dashboard import (
     get_dashboard_months,
@@ -32,138 +25,7 @@ class Dashboard(QWidget):
         main_layout = QVBoxLayout(self)
         data = get_dashboard_months()
 
-        # График — последние 12 месяцев
-        chart_frame = QFrame()
-        chart_frame.setFrameShape(QFrame.StyledPanel)
-
-        chart_layout = QVBoxLayout(chart_frame)
-
-        chart_title = QLabel(
-            "Расходы и прибыль — последние 12 месяцев"
-        )
-        chart_title.setStyleSheet(
-            "font-size: 16px; font-weight: bold;"
-        )
-
-        chart_layout.addWidget(chart_title)
-
-        months_data = get_last_12_months()
-
-        expenses_series = QLineSeries()
-        expenses_series.setName("Расходы")
-
-        profit_series = QLineSeries()
-        profit_series.setName("Прибыль")
-
-        for index, month_data in enumerate(months_data):
-            expenses_series.append(
-                index,
-                month_data["expenses"]
-            )
-
-            profit_series.append(
-                index,
-                month_data["profit"]
-            )
-
-        chart = QChart()
-        chart.addSeries(expenses_series)
-        chart.addSeries(profit_series)
-
-        chart.setTitle(
-            "Расходы и прибыль"
-        )
-
-        chart.legend().setVisible(True)
-
-        axis_x = QCategoryAxis()
-        axis_x.setGridLineVisible(False)
-        axis_x.setRange(
-            -0.5,
-            len(months_data) - 0.5
-        )
-        axis_x.setStartValue(-0.5)
-        axis_x.setLabelsPosition(
-            QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue
-        )
-
-        for index, month_data in enumerate(months_data):
-            label = (
-                f"{month_data['month']:02d}."
-                f"{str(month_data['year'])[-2:]}"
-            )
-
-            axis_x.append(
-                label,
-                index
-            )
-
-        chart.addAxis(
-            axis_x,
-            Qt.AlignmentFlag.AlignBottom
-        )
-
-        expenses_series.attachAxis(axis_x)
-        profit_series.attachAxis(axis_x)
-
-        grid_axis = QValueAxis()
-        grid_axis.setRange(
-            -0.5,
-            len(months_data) - 0.5
-        )
-        grid_axis.setTickType(
-            QValueAxis.TickType.TicksDynamic
-        )
-        grid_axis.setTickAnchor(0)
-        grid_axis.setTickInterval(1)
-        grid_axis.setLabelsVisible(False)
-
-        chart.addAxis(
-            grid_axis,
-            Qt.AlignmentFlag.AlignBottom
-        )
-
-        expenses_series.attachAxis(grid_axis)
-        profit_series.attachAxis(grid_axis)
-
-        # Вертикальная ось сумм
-        axis_y = QValueAxis()
-
-        all_values = [
-            month_data[key]
-            for month_data in months_data
-            for key in ("expenses", "profit")
-        ]
-
-        min_value = min(0, min(all_values))
-        max_value = max(0, max(all_values))
-
-        padding = max(
-            (max_value - min_value) * 0.1,
-            1
-        )
-
-        axis_y.setRange(
-            min_value - padding,
-            max_value + padding
-        )
-        axis_y.setLabelFormat("%.0f")
-        axis_y.setTickCount(6)
-
-        chart.addAxis(
-            axis_y,
-            Qt.AlignmentFlag.AlignLeft
-        )
-
-        expenses_series.attachAxis(axis_y)
-        profit_series.attachAxis(axis_y)
-
-        chart_view = QChartView(chart)
-        chart_view.setMinimumHeight(300)
-
-        chart_layout.addWidget(chart_view)
-
-        main_layout.addWidget(chart_frame)
+        main_layout.addWidget(self._create_chart_frame())
 
         # Блоки последних 4 месяцев
         months_layout = QHBoxLayout()
@@ -190,6 +52,33 @@ class Dashboard(QWidget):
         main_layout.addLayout(months_layout)
 
         main_layout.addStretch()
+
+    def _create_chart_frame(self):
+        chart_frame = QFrame()
+        chart_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        chart_layout = QVBoxLayout(chart_frame)
+
+        chart_title = QLabel(
+            "Расходы и прибыль — последние 12 месяцев"
+        )
+        chart_title.setStyleSheet(
+            "font-size: 16px; font-weight: bold;"
+        )
+        chart_layout.addWidget(chart_title)
+
+        months_data = get_last_12_months()
+        labels = [
+            f"{item['month']:02d}.{str(item['year'])[-2:]}"
+            for item in months_data
+        ]
+        series = [
+            ("Расходы", [item["expenses"] for item in months_data]),
+            ("Прибыль", [item["profit"] for item in months_data]),
+        ]
+        chart_layout.addWidget(
+            create_line_chart(chart_frame, labels, series)
+        )
+        return chart_frame
 
     def get_month_name(self, month):
         months = [
@@ -390,134 +279,7 @@ class Dashboard(QWidget):
         # Загружаем свежие данные
         data = get_dashboard_months()
 
-        # График
-        chart_frame = QFrame()
-        chart_frame.setFrameShape(QFrame.StyledPanel)
-
-        chart_layout = QVBoxLayout(chart_frame)
-
-        chart_title = QLabel(
-            "Расходы и прибыль — последние 12 месяцев"
-        )
-        chart_title.setStyleSheet(
-            "font-size: 16px; font-weight: bold;"
-        )
-
-        chart_layout.addWidget(chart_title)
-
-        months_data = get_last_12_months()
-
-        expenses_series = QLineSeries()
-        expenses_series.setName("Расходы")
-
-        profit_series = QLineSeries()
-        profit_series.setName("Прибыль")
-
-        for index, month_data in enumerate(months_data):
-            expenses_series.append(
-                index,
-                month_data["expenses"]
-            )
-
-            profit_series.append(
-                index,
-                month_data["profit"]
-            )
-
-        chart = QChart()
-
-        chart.addSeries(expenses_series)
-        chart.addSeries(profit_series)
-
-        chart.legend().setVisible(True)
-
-        axis_x = QCategoryAxis()
-        axis_x.setRange(
-            -0.5,
-            len(months_data) - 0.5
-        )
-        axis_x.setStartValue(-0.5)
-        axis_x.setLabelsPosition(
-            QCategoryAxis.AxisLabelsPosition.AxisLabelsPositionOnValue
-        )
-
-        for index, month_data in enumerate(months_data):
-            label = (
-                f"{month_data['month']:02d}."
-                f"{str(month_data['year'])[-2:]}"
-            )
-
-            axis_x.append(
-                label,
-                index
-            )
-
-        chart.addAxis(
-            axis_x,
-            Qt.AlignmentFlag.AlignBottom
-        )
-
-        expenses_series.attachAxis(axis_x)
-        profit_series.attachAxis(axis_x)
-
-        grid_axis = QValueAxis()
-        grid_axis.setRange(
-            -0.5,
-            len(months_data) - 0.5
-        )
-        grid_axis.setTickType(
-            QValueAxis.TickType.TicksDynamic
-        )
-        grid_axis.setTickAnchor(0)
-        grid_axis.setTickInterval(1)
-        grid_axis.setLabelsVisible(False)
-
-        chart.addAxis(
-            grid_axis,
-            Qt.AlignmentFlag.AlignBottom
-        )
-
-        expenses_series.attachAxis(grid_axis)
-        profit_series.attachAxis(grid_axis)
-
-        # Общая вертикальная ось сумм
-        axis_y = QValueAxis()
-
-        all_values = [
-            month_data[key]
-            for month_data in months_data
-            for key in ("expenses", "profit")
-        ]
-
-        min_value = min(0, min(all_values))
-        max_value = max(0, max(all_values))
-
-        padding = max(
-            (max_value - min_value) * 0.1,
-            1
-        )
-
-        axis_y.setRange(
-            min_value - padding,
-            max_value + padding
-        )
-        axis_y.setLabelFormat("%.0f")
-        axis_y.setTickCount(6)
-
-        chart.addAxis(
-            axis_y,
-            Qt.AlignmentFlag.AlignLeft
-        )
-
-        expenses_series.attachAxis(axis_y)
-        profit_series.attachAxis(axis_y)
-
-        chart_view = QChartView(chart)
-        chart_view.setMinimumHeight(300)
-
-        chart_layout.addWidget(chart_view)
-
-        main_layout.addWidget(chart_frame)
+        main_layout.addWidget(self._create_chart_frame())
 
         # Блоки последних 4 месяцев
         months_layout = QHBoxLayout()
